@@ -1,5 +1,5 @@
 import type { Delivered } from "@paperboycms/client";
-import { cms, config, fetchStartPageId, type Env } from "./cms";
+import { cms, config, fetchPageInventory, fetchStartPageId, type Env } from "./cms";
 import { excerpt, highlight, passages, searchWords, wordsFound, type Segment } from "./search-text";
 import { SEARCH_FILTERS, type SearchFilter } from "./search-filters";
 import { firstStr, type Data } from "./values";
@@ -29,7 +29,7 @@ export interface FilterOption {
   key: string;
   label: string;
   active: boolean;
-  /** Null when only the CMS could count them all, rather than a number that is wrong. */
+  /** Null before a search, and when only the CMS could count them all: no number beats a wrong one. */
   count: number | null;
 }
 
@@ -52,7 +52,7 @@ export async function searchSite(
   query: string,
   { preview = false, filter = null }: { preview?: boolean; filter?: SearchFilter | null } = {},
 ): Promise<SearchResult> {
-  if (!query) return NOTHING;
+  if (!query) return browse(env, preview, filter);
   const ask = async (type?: string) =>
     (await cms(env, preview).search(query, { type, limit: SEARCH_LIMIT, locale: config(env).locale || undefined })).items;
   try {
@@ -81,6 +81,37 @@ export async function searchSite(
   }
 }
 
+/** Nothing typed yet: the filters to start from, and what the chosen one holds. */
+async function browse(env: Env, preview: boolean, filter: SearchFilter | null): Promise<SearchResult> {
+  const listType = async (type: string) =>
+    (await cms(env, preview).list(type, {
+      limit: SEARCH_LIMIT,
+      sort: filter?.newestFirst ? "-publishedAt" : "name",
+      locale: config(env).locale || undefined,
+      populate: 0,
+    })).items;
+  try {
+    const [inventory, startId, ...lists] = await Promise.all([
+      fetchPageInventory(env),
+      fetchStartPageId(env),
+      ...(filter?.types ?? []).map(listType),
+    ]);
+    const onSite = new Set(inventory.filter((p) => !p.noIndex).map((p) => p.type));
+    const options = SEARCH_FILTERS.filter((f) => f === filter || f.types.some((t) => onSite.has(t)));
+    const hits = lists.flat().filter(isFindable).map((item) => toHit(item, startId, []));
+    // The CMS sorts each type by itself; names have to be sorted together.
+    if (!filter?.newestFirst) hits.sort((a, b) => a.title.localeCompare(b.title));
+    return {
+      hits,
+      failed: false,
+      more: lists.some((found) => found.length >= SEARCH_LIMIT),
+      filters: withAll(options.map((f) => ({ key: f.key, label: f.label, active: f === filter, count: null })), null),
+    };
+  } catch {
+    return { ...NOTHING, failed: true };
+  }
+}
+
 /** Only the filters that lead somewhere, plus the chosen one, which must not vanish while typing. */
 function filterOptions(items: Delivered[], cut: boolean, chosen: SearchFilter | null): FilterOption[] {
   const options = SEARCH_FILTERS.map((f) => ({
@@ -89,8 +120,14 @@ function filterOptions(items: Delivered[], cut: boolean, chosen: SearchFilter | 
     active: f === chosen,
     count: cut ? null : items.filter((i) => f.types.includes(i.type)).length,
   })).filter((o) => o.active || o.count !== 0);
+  return withAll(options, cut ? null : items.length);
+}
+
+function withAll(options: FilterOption[], count: number | null): FilterOption[] {
+  const chosen = options.some((o) => o.active);
+  // One kind only: nothing to choose between.
   if (!chosen && options.length < 2) return [];
-  return [{ key: "", label: "All", active: !chosen, count: cut ? null : items.length }, ...options];
+  return [{ key: "", label: "All", active: !chosen, count }, ...options];
 }
 
 /**
