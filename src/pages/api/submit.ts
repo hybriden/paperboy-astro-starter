@@ -2,7 +2,7 @@ import type { APIContext } from "astro";
 import { parseExposures } from "../../lib/ab";
 import { config, readEnv, type Env } from "../../lib/cms";
 import { backTo, elapsedMs } from "../../lib/form-post";
-import { requestOrigin } from "../../lib/request-origin";
+import { isOwnOrigin, requestOrigin } from "../../lib/request-origin";
 
 /**
  * Form submissions.
@@ -64,7 +64,8 @@ export async function POST(context: APIContext): Promise<Response> {
   // The origin the visitor actually called, not the one the server saw: behind a
   // TLS-terminating proxy those differ, and a referer that fails to match sends
   // a no-JS submission back to "/" instead of the page holding the form.
-  const origin = requestOrigin(context);
+  const sender = context.request.headers.get("origin");
+  const origin = sender && isOwnOrigin(sender, context, env) ? sender : requestOrigin(context);
 
   const form = await context.request.formData();
   const formId = String(form.get("pb_form_id") ?? "");

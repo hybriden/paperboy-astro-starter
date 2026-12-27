@@ -130,18 +130,14 @@ while working in another site opens this site's drafts. With it, a token must
 carry the admin's `?pbs=` proof that it was minted here.
 
 **Deploying behind a proxy?** Set **`PUBLIC_SITE_URL`** to your public origin.
-A TLS-terminating proxy forwards plain HTTP, so the server sees `http://` and the
-URLs this site publishes about itself — `og:url`, every `sitemap.xml` entry,
-`llms.txt` — come out on the wrong scheme. (The canonical tag is fine either way;
-it comes from the CMS's own `canonicalBaseUrl`.) Without it the scheme is read
-from `x-forwarded-proto` and the host from the request, which is right in the
-usual single-proxy case — the variable is for when you would rather not guess.
+It is the address this site uses about itself (the canonical tag, `og:url`, every
+`sitemap.xml` entry, `llms.txt`), and one it accepts form posts from.
 
-Either way, **your proxy must forward `X-Forwarded-Proto`**: form posts are
-checked against the origin the request actually arrived on (`src/middleware.ts`),
-so without that header every submission from your own pages looks cross-site and
-is refused with a 403. `PUBLIC_SITE_URL` does not stand in for it — where a
-request came *from* is never something the deployer gets to configure.
+Without it both are read from the request: the host from `Host` and the scheme
+from `X-Forwarded-Proto`. That is right as long as **your proxy forwards both**.
+One that does not (nginx replaces `Host` unless told otherwise) makes the site's
+own form posts look cross-site, and they are refused with a 403
+(`src/middleware.ts`).
 
 **Two more to set in production.** **`ADMIN_ORIGINS`** is the origin of the CMS
 admin that previews this site (comma separated for several). Only those may then
