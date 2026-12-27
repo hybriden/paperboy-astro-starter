@@ -1,0 +1,103 @@
+---
+/**
+ * /search?q=… — a plain GET form, so it works without JavaScript and a result
+ * page can be linked to and bookmarked. The CMS does the searching (src/lib/search.ts).
+ *
+ * This file wins over a CMS page at /search. Delete it, and the link in
+ * SiteHeader.astro, if the site does not need a search.
+ */
+import Layout from "../layouts/Base.astro";
+import { config, isPreview, withPreview } from "../lib/cms";
+import { SEARCH_LIMIT, searchQuery, searchSite } from "../lib/search";
+
+export const prerender = false;
+
+const env = (Astro.locals as { runtime?: { env?: Record<string, string | undefined> } }).runtime?.env;
+const cfg = config(env);
+if (!cfg.apiUrl || !cfg.publicKey) return Astro.rewrite("/not-configured");
+
+const preview = await isPreview(Astro.url, env);
+const query = searchQuery(Astro.url);
+const { hits, failed } = await searchSite(env, query, preview);
+if (failed) Astro.response.status = 503;
+
+const count =
+  hits.length >= SEARCH_LIMIT ? `The first ${hits.length} results` : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
+
+// A GET form replaces the query string, so a preview credential has to ride along as fields.
+const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.searchParams.has(k) ? [[k, Astro.url.searchParams.get(k)!]] : [])) : [];
+---
+
+<Layout title={query ? `Search: ${query}` : "Search"} robots="noindex, follow" preview={preview} env={env}>
+  <div class="pb-container search">
+    <h1><span class="pb-highlight">Search</span></h1>
+
+    <form class="search__form" role="search" method="GET" action="/search">
+      {credential.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+      <label class="pb-visually-hidden" for="search-q">Search this site</label>
+      <input class="search__input" id="search-q" type="search" name="q" value={query} maxlength="200" autocomplete="off" enterkeyhint="search" />
+      <button class="pb-btn pb-btn--accent" type="submit">Search</button>
+    </form>
+
+    {failed ? (
+      <p role="alert">Search is not available right now. Please try again in a moment.</p>
+    ) : query && hits.length === 0 ? (
+      <p>Nothing matches “{query}”. Try fewer or more general words.</p>
+    ) : query ? (
+      <>
+        <p class="search__count">{count} for “{query}”</p>
+        <ul class="search__hits">
+          {hits.map((hit) => (
+            <li>
+              <h2 class="search__title"><a href={withPreview(hit.href, Astro.url)}>{hit.title}</a></h2>
+              {hit.text && <p class="search__text">{hit.text}</p>}
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : null}
+  </div>
+</Layout>
+
+<style>
+  .search {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pb-gap-lg);
+    padding-block: var(--pb-section-y);
+  }
+  .search__form {
+    display: flex;
+    gap: 0.75rem;
+    max-width: 44rem;
+  }
+  .search__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 3.5rem;
+    padding: 0.75rem 1.25rem;
+    font: inherit;
+    color: inherit;
+    background: var(--pb-white);
+    border: var(--pb-border-width) solid var(--pb-line);
+    border-radius: var(--pb-radius-control);
+  }
+  .search__form .pb-btn { padding-inline: clamp(1rem, 0.5rem + 2vw, 2.25rem); }
+  .search__count { color: var(--pb-muted); }
+  .search__hits {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-width: 44rem;
+  }
+  .search__hits li {
+    padding-block: 1.5rem;
+    border-top: var(--pb-border-width) solid var(--pb-line);
+    overflow-wrap: anywhere;
+  }
+  .search__title { font-size: var(--pb-text-h3); }
+  .search__text {
+    margin-top: 0.5rem;
+    color: var(--pb-muted);
+  }
+</style>

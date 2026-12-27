@@ -51,6 +51,15 @@ const menu: AreaBlock[] = area(data, "menuLinks");
         ))}
       </ul>
     </nav>
+
+    {/* Not a menu item: the menu is the editor's content area, and this is a
+        route of the app (src/pages/search.astro). */}
+    <a class="site-header__search" href="/search" aria-label="Search" aria-current={Astro.url.pathname === "/search" ? "page" : undefined}>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="m15.5 15.5 5 5" />
+      </svg>
+    </a>
   </div>
 </header>
 
@@ -105,6 +114,19 @@ const menu: AreaBlock[] = area(data, "menuLinks");
      has a Home item in the menu; a site without one keeps its brand a scroll
      away, which is the same gesture as reaching any other chrome. */
   @media (max-width: 700px) {
+    /* Brand and search share the first row, the menu has the second. */
+    .site-header__nav { order: 1; }
+    .site-header__search {
+      max-height: 4rem;
+      transition: max-height 180ms ease, opacity 120ms ease, visibility 0s;
+    }
+    .site-header[data-condensed] .site-header__search {
+      width: 0;
+      height: 0;
+      max-height: 0;
+      opacity: 0;
+      visibility: hidden;
+    }
     .site-header__brand {
       max-width: 14rem;
       max-height: 4rem;
@@ -142,6 +164,7 @@ const menu: AreaBlock[] = area(data, "menuLinks");
     .site-header__inner,
     .site-header__wordmark,
     .site-header__logo,
+    .site-header__search,
     .site-header__brand {
       transition: none;
     }
@@ -161,6 +184,16 @@ const menu: AreaBlock[] = area(data, "menuLinks");
   }
   .site-header__wordmark { letter-spacing: -0.02em; }
   .site-header__logo { height: 2.25rem; width: auto; }
+  .site-header__nav { margin-left: auto; }
+  .site-header__search {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--pb-radius-control);
+  }
+  .site-header__search:hover { background: var(--pb-grey); }
   .site-header__menu {
     display: flex;
     flex-wrap: wrap;

@@ -1,0 +1,101 @@
+import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Search from "../pages/search.astro";
+import { searchQuery, searchSite } from "./search";
+
+const page = (documentId: string, data: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+  documentId,
+  type: "ArticlePage",
+  kind: "page",
+  name: `Name of ${documentId}`,
+  urlPath: `/${documentId}`,
+  data,
+  seo: null,
+  ...over,
+});
+
+let host = 0;
+/** A CMS answering every search with `items`; returns the search URLs it was asked for. */
+function stubCms(items: unknown[], status = 200) {
+  // `cms()` memoizes clients per URL and each captures fetch, so every test gets its own host.
+  vi.stubEnv("PAPERBOY_API_URL", `http://cms${++host}.test`);
+  const asked: URL[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname.endsWith("/delivery/search")) {
+      asked.push(url);
+      return Response.json(status === 200 ? { items, total: items.length } : { message: "down" }, { status });
+    }
+    if (url.pathname.includes("start")) return Response.json(page("home", {}));
+    return Response.json({ message: "none" }, { status: 404 });
+  });
+  return asked;
+}
+
+const render = async (path: string) =>
+  (await AstroContainer.create()).renderToResponse(Search as never, { request: new Request(`http://site.test${path}`), partial: false });
+
+beforeEach(() => {
+  vi.stubEnv("PAPERBOY_PUBLIC_KEY", "pk_live_test");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("searchSite", () => {
+  it("turns pages into hits: the teaser wins, and the start page links to /", async () => {
+    stubCms([page("home", { heading: "Welcome" }), page("a", { heading: "Long heading", teaserTitle: "Short", teaserText: "Why" })]);
+    expect((await searchSite(undefined, "x")).hits).toEqual([
+      { href: "/", title: "Welcome", text: "" },
+      { href: "/a", title: "Short", text: "Why" },
+    ]);
+  });
+
+  it("leaves out pages without a URL and pages marked noIndex", async () => {
+    stubCms([page("a", {}, { urlPath: null }), page("b", { noIndex: true }), page("c", {})]);
+    expect((await searchSite(undefined, "x")).hits.map((h) => h.title)).toEqual(["Name of c"]);
+  });
+
+  it("asks the CMS nothing for an empty query", async () => {
+    const asked = stubCms([]);
+    expect(searchQuery(new URL("http://site.test/search?q=%20%20"))).toBe("");
+    expect(await searchSite(undefined, "")).toEqual({ hits: [], failed: false });
+    expect(asked).toEqual([]);
+  });
+
+  it("searches in the configured language", async () => {
+    vi.stubEnv("PAPERBOY_LOCALE", "nb");
+    const asked = stubCms([]);
+    await searchSite(undefined, "to ord");
+    expect(asked[0]!.searchParams.get("locale")).toBe("nb");
+    expect(asked[0]!.searchParams.get("q")).toBe("to ord");
+  });
+});
+
+describe("/search", () => {
+  it("shows the hits, keeps the query in the box, and stays out of search engines", async () => {
+    stubCms([page("a", { heading: "Design systems" })]);
+    const html = await (await render("/search?q=design")).text();
+    expect(html).toContain('href="/a"');
+    expect(html).toContain("1 result for");
+    expect(html).toMatch(/<input[^>]*name="q"[^>]*value="design"/);
+    expect(html).toContain('content="noindex, follow"');
+  });
+
+  it("escapes what the visitor typed", async () => {
+    stubCms([]);
+    const html = await (await render(`/search?q=${encodeURIComponent('"><img src=x onerror=alert(1)>')}`)).text();
+    expect(html).toContain("Nothing matches");
+    expect(html).not.toContain('"><img src=x');
+  });
+
+  it("says search is down, with a 503, rather than claiming nothing was found", async () => {
+    stubCms([], 500);
+    const res = await render("/search?q=design");
+    expect(res.status).toBe(503);
+    const html = await res.text();
+    expect(html).toContain("not available right now");
+    expect(html).not.toContain("Nothing matches");
+  });
+});

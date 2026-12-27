@@ -323,6 +323,12 @@ where no page answers, so a rule can never hide a live page, and reports hits an
 kept for a minute, so a new one can take that long to work. See
 `src/lib/redirects.ts`.
 
+**Search is built in.** `/search` is a plain GET form, linked from the header, and the
+CMS does the searching: words are matched in the page's language, and the last word
+matches while it is still being typed. Pages marked `noindex` are left out. The
+route wins over a CMS page at `/search`; without a use for it, delete
+`src/pages/search.astro` and its link in `SiteHeader.astro`.
+
 **`robots.txt` and `security.txt` are generated** by the CMS from your content and
 proxied from this origin — never stale after a publish, editable without a deploy.
 
@@ -374,6 +380,7 @@ src/
     ab.ts              A/B experiments: visitor key, version pick
     values.ts          delivered field shapes -> typed values
     redirects.ts       the CMS's redirect rules, where no page answers
+    search.ts          site search, from the CMS to result links
     editing.ts         data-pb-* markers, preview only
     teaser.ts          a block or page -> teaser card props
     fixtures.ts        sample content for the kitchen sink and the tests
@@ -386,6 +393,7 @@ src/
   templates/*.astro    one per page type
   pages/
     [...path].astro    every CMS page, by its own URL
+    search.astro       /search?q=…
     kitchen-sink/      every block and template, from fixtures (dev only)
     api/submit.ts      form submissions -> CMS -> your notification
     robots.txt.ts  sitemap.xml.ts  llms.txt.ts  indexnow.txt.ts  .well-known/security.txt.ts
