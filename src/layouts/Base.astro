@@ -41,8 +41,10 @@ interface Props {
    * declare a canonical URL that is not the one anybody links to.
    */
   canonicalPath?: string;
+  /** Robots rule for routes with no CMS item behind them (search results). */
+  robots?: string;
 }
-const { seo, preview = false, title, env, canonicalPath } = Astro.props;
+const { seo, preview = false, title, env, canonicalPath, robots } = Astro.props;
 
 // The origin this site is published on — NOT the one the server saw, which is
 // http:// behind a TLS-terminating proxy. See lib/public-origin.ts.
@@ -120,7 +122,7 @@ const structuredData = [settings?.jsonLd, seo?.jsonLd, ...(seo?.jsonLdParts ?? [
 
     {/* Preview is always noindex. The CMS enforces it server-side too — this is
         belt and braces, because a draft reaching an index is unrecoverable. */}
-    <meta name="robots" content={preview ? "noindex, nofollow" : (seo?.robots ?? "index, follow")} />
+    <meta name="robots" content={preview ? "noindex, nofollow" : (seo?.robots ?? robots ?? "index, follow")} />
 
     {og && (
       <>
