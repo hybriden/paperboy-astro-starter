@@ -15,10 +15,10 @@ const chosen = filters.find((f) => f.active && f.key);
 
 /** Links, so a filter works without JavaScript and can be opened or shared like any address. */
 const filterHref = (key: string) =>
-  withPreview(`/search?${new URLSearchParams({ q: query, ...(key ? { in: key } : {}) })}`, Astro.url);
+  withPreview(`/search?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(key ? { in: key } : {}) })}`, Astro.url);
 ---
 
-{query && filters.length > 0 && (
+{filters.length > 0 && (
   <nav class="search__filters" aria-label="Filter results">
     <ul>
       {filters.map((f) => (
@@ -34,13 +34,13 @@ const filterHref = (key: string) =>
 
 {failed ? (
   <p data-search-summary>Search is not available right now. Please try again in a moment.</p>
-) : query && hits.length === 0 && chosen ? (
-  <p data-search-summary>Nothing under {chosen.label} matches “{query}”.</p>
+) : hits.length === 0 && chosen ? (
+  <p data-search-summary>{query ? `Nothing under ${chosen.label} matches “${query}”.` : `Nothing under ${chosen.label} yet.`}</p>
 ) : query && hits.length === 0 ? (
   <p data-search-summary>Nothing matches “{query}”. Try fewer or more general words.</p>
-) : query ? (
+) : query || chosen ? (
   <>
-    <p class="search__count" data-search-summary>{count} for “{query}”{chosen && ` in ${chosen.label}`}</p>
+    <p class="search__count" data-search-summary>{count}{query && ` for “${query}”`}{chosen && ` in ${chosen.label}`}</p>
     <ul class="search__hits">
       {hits.map((hit) => (
         <li>

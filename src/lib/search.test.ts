@@ -19,11 +19,13 @@ const page = (documentId: string, data: Record<string, unknown>, over: Record<st
 const plain = (segments: { text: string }[]) => segments.map((s) => s.text).join("");
 
 let host = 0;
+let lists: URL[] = [];
 /** A CMS answering every search with `items`; returns the search URLs it was asked for. */
 function stubCms(items: unknown[], status = 200) {
   // `cms()` memoizes clients per URL and each captures fetch, so every test gets its own host.
   vi.stubEnv("PAPERBOY_API_URL", `http://cms${++host}.test`);
   const asked: URL[] = [];
+  lists = [];
   vi.stubGlobal("fetch", async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.pathname.endsWith("/delivery/search")) {
@@ -31,6 +33,14 @@ function stubCms(items: unknown[], status = 200) {
       const type = url.searchParams.get("type");
       const found = type ? items.filter((i) => (i as { type: string }).type === type) : items;
       return Response.json(status === 200 ? { items: found.slice(0, Number(url.searchParams.get("limit"))), total: 0 } : { message: "down" }, { status });
+    }
+    if (url.pathname.endsWith("/delivery/pages")) {
+      return Response.json({ pages: (items as ReturnType<typeof page>[]).map((i) => ({ type: i.type, noIndex: i.data.noIndex === true })) });
+    }
+    const listed = /\/delivery\/content$/.test(url.pathname) ? url.searchParams.get("type") : null;
+    if (listed) {
+      lists.push(url);
+      return Response.json({ items: items.filter((i) => (i as { type: string }).type === listed), total: 0, cv: 1 });
     }
     if (url.pathname.includes("start")) return Response.json(page("home", {}));
     return Response.json({ message: "none" }, { status: 404 });
@@ -117,6 +127,20 @@ describe("filters", () => {
     const people = await searchSite(undefined, "x", { filter: at("&in=people") });
     expect(people.hits.map((h) => h.href)).toEqual(["/p"]);
     expect(people.more).toBe(false);
+  });
+
+  it("can be chosen before a search: only kinds the site has, without counts", async () => {
+    const asked = stubCms([page("a", {}), person("p"), page("f", { noIndex: true }, { type: "FaqPage" })]);
+    const start = await searchSite(undefined, "");
+    expect(start.filters.map((f) => [f.key, f.count, f.active])).toEqual([["", null, true], ["articles", null, false], ["people", null, false]]);
+    expect(start.hits).toEqual([]);
+    const html = await (await render("/search?in=articles")).text();
+    expect(html).toContain('href="/a"');
+    expect(html).not.toContain('href="/p"');
+    expect(html).toMatch(/1 result\s*in Articles/);
+    expect(html).toMatch(/<a href="\/search\?in=people"/);
+    expect(lists.map((u) => u.searchParams.get("sort"))).toEqual(["-publishedAt"]);
+    expect(asked).toEqual([]);
   });
 
   it("keeps the chosen filter, and a way out, when it has no match", async () => {
