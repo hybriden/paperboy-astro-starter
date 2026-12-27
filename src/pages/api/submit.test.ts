@@ -106,12 +106,10 @@ describe("POST /api/submit — a fetch() caller", () => {
     });
   });
 
-  it("reports a discarded submission so a caller does not notify on spam", async () => {
-    // The CMS answers 202-with-a-sentinel for its invisible spam checks, so a bot
-    // learns nothing. Anything wired to "sent" must be able to tell the difference.
-    vi.stubGlobal("fetch", cmsReplies(200, { submissionId: "sub_discarded" }));
+  it("claims no more than the CMS says: an accepted answer may still be dropped spam", async () => {
+    vi.stubGlobal("fetch", cmsReplies(202, { submissionId: "sub_1" }));
     const res = await POST(context(fields(), { accept: "application/json" }));
-    await expect(res.json()).resolves.toEqual({ ok: true, discarded: true });
+    await expect(res.json()).resolves.toEqual({ ok: true });
   });
 });
 

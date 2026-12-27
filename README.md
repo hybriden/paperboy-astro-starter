@@ -189,7 +189,7 @@ something CI checks rather than something this README claims.
 **Block types** — one component each, in `src/components/blocks`:
 
 `HeroBlock` · `TeaserListBlock` · `AccordionBlock` + `AccordionItemBlock` ·
-`FaqTopicBlock` + `QuestionBlock` · `TextBlock` · `ImageBlock` · `QuoteBlock` ·
+`FaqBlock` and `FaqTopicBlock` + `QuestionBlock` · `TextBlock` · `ImageBlock` · `QuoteBlock` ·
 `BannerBlock` · `VideoBlock` · `PersonBlock` · `LinkListBlock` + `LinkItemBlock` ·
 `Form` (all 10 field types) · a page dropped into an area (as a teaser) ·
 anything else via `GenericBlock`.
@@ -291,8 +291,9 @@ you like while the CMS stays the authority. `src/pages/api/submit.ts` forwards t
 Paperboy, which validates against the current published definition and stores the
 submission. Paperboy can also email it: set the mail provider under Settings →
 Email, then **Send email from Paperboy** and the recipients on the Form. For
-anything else, add your notification after a successful store, and skip it when
-the response says the submission was discarded.
+anything else (Slack, a CRM), subscribe to the `form.submitted` webhook in the admin.
+Both fire only for submissions that were stored. Don't notify from `submit.ts`: the CMS
+answers dropped spam exactly like a real submission, so you would be told about spam too.
 
 It works without JavaScript. With JS, the form submits in the background and puts
 each CMS-supplied message beside its own field; without, it is a plain POST that

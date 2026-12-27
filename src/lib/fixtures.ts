@@ -162,6 +162,19 @@ export const FAQ_TOPIC = inline(
   { topic: "text", questions: "contentArea" },
 );
 
+export const FAQ_LIST = inline(
+  "FaqBlock",
+  {
+    heading: "Frequently asked questions",
+    text: rt("What visitors ask most."),
+    questions: [
+      inline("QuestionBlock", { question: "Is the FAQ list a block?", answer: rt("Yes, for any page.") }, { question: "text", answer: "richtext" }),
+      inline("QuestionBlock", { question: "Can it hold more than one?", answer: rt("As many as you like.") }, { question: "text", answer: "richtext" }),
+    ],
+  },
+  { heading: "text", text: "richtext", questions: "contentArea" },
+);
+
 export const PERSON = inline(
   "PersonBlock",
   {
@@ -288,6 +301,7 @@ export const ALL_BLOCKS: { label: string; block: AreaBlock }[] = [
   { label: "TeaserListBlock", block: TEASER_LIST },
   { label: "AccordionBlock", block: ACCORDION },
   { label: "FaqTopicBlock", block: FAQ_TOPIC },
+  { label: "FaqBlock", block: FAQ_LIST },
   { label: "TextBlock", block: TEXT },
   { label: "ImageBlock", block: IMAGE },
   { label: "QuoteBlock", block: QUOTE },
