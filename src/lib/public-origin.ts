@@ -4,27 +4,21 @@ import { requestOrigin } from "./request-origin";
 /**
  * The origin this site is PUBLISHED on — for URLs the site says about itself.
  *
- * `Astro.url.origin` is the origin the server saw, and behind a TLS-terminating
- * proxy (Cloudflare Tunnel, nginx, a load balancer) that is `http://…` because
- * the proxy terminates HTTPS and forwards plain HTTP. Deployed behind
- * cloudflared, this site advertised `http://` in `og:url` and in every
- * `sitemap.xml` entry while the canonical tag — which comes from the CMS's own
- * `canonicalBaseUrl` — correctly said `https://`. A sitemap of URLs on the wrong
- * scheme is a sitemap of redirects at best.
+ * Not `Astro.url.origin`: on a deployed Node server that has the wrong scheme and
+ * the wrong host (see `requestOrigin`), and this site has advertised both
+ * `http://…` and `https://localhost:4321/…` in its canonical tag, `og:url` and
+ * every `sitemap.xml` entry because of it.
  *
  * Order, most explicit first:
  *   1. PUBLIC_SITE_URL — set it and nothing is guessed. Read at RUNTIME, so one
  *      image serves any environment; that is this app's whole configuration
  *      story and a build-time `site` in astro.config.mjs would break it.
  *   2. Astro's own `site`, if the deployer set it at build time.
- *   3. The request, with the scheme corrected from `x-forwarded-proto`.
- *
- * On (3): see `requestOrigin`, which owns the forwarded-scheme rule.
+ *   3. The request: its Host header, and the scheme from `x-forwarded-proto`.
  *
  * A different question from `requestOrigin`, and not interchangeable with it:
  * this one answers "what do we call ourselves", so a deployer's configured value
- * wins. Where the request came FROM is never configurable — that is
- * `requestOrigin`, and it is what the same-origin checks use.
+ * wins. The same-origin checks ask `isOwnOrigin` instead.
  */
 export function publicOrigin(
   context: { site?: URL | undefined; url: URL; request: Request },
