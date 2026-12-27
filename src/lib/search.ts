@@ -1,6 +1,7 @@
 import type { Delivered } from "@paperboycms/client";
 import { cms, config, fetchStartPageId, type Env } from "./cms";
 import { excerpt, highlight, passages, searchWords, wordsFound, type Segment } from "./search-text";
+import { SEARCH_FILTERS, type SearchFilter } from "./search-filters";
 import { firstStr, type Data } from "./values";
 
 /**
@@ -18,51 +19,98 @@ export interface SearchResult {
   hits: SearchHit[];
   /** The CMS did not answer. Not the same as "nothing found", so the page says which. */
   failed: boolean;
+  /** There may be more than these: the CMS answers with at most SEARCH_LIMIT and no total. */
+  more: boolean;
+  /** "All" first. Empty when there is nothing to choose between. */
+  filters: FilterOption[];
 }
 
-/** One page of results. The CMS reports no total beyond what it returns. */
-export const SEARCH_LIMIT = 50;
+export interface FilterOption {
+  key: string;
+  label: string;
+  active: boolean;
+  /** Null when only the CMS could count them all, rather than a number that is wrong. */
+  count: number | null;
+}
+
+/** The most the CMS gives for one search. */
+export const SEARCH_LIMIT = 100;
 const MAX_QUERY = 200;
 
 /** `?q=` as typed, trimmed to something worth asking about. */
 export const searchQuery = (url: URL): string =>
   (url.searchParams.get("q") ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_QUERY);
 
-export async function searchSite(env: Env, query: string, preview = false): Promise<SearchResult> {
-  if (!query) return { hits: [], failed: false };
+/** `?in=`, the chosen filter. An unknown one (an old link) means All. */
+export const searchFilter = (url: URL): SearchFilter | null =>
+  SEARCH_FILTERS.find((f) => f.key === url.searchParams.get("in")) ?? null;
+
+const NOTHING: SearchResult = { hits: [], failed: false, more: false, filters: [] };
+
+export async function searchSite(
+  env: Env,
+  query: string,
+  { preview = false, filter = null }: { preview?: boolean; filter?: SearchFilter | null } = {},
+): Promise<SearchResult> {
+  if (!query) return NOTHING;
+  const ask = async (type?: string) =>
+    (await cms(env, preview).search(query, { type, limit: SEARCH_LIMIT, locale: config(env).locale || undefined })).items;
   try {
-    const [{ items }, startId] = await Promise.all([
-      cms(env, preview).search(query, { limit: SEARCH_LIMIT, locale: config(env).locale || undefined }),
-      fetchStartPageId(env),
-    ]);
+    const [all, startId] = await Promise.all([ask(), fetchStartPageId(env)]);
+    const allCut = all.length >= SEARCH_LIMIT;
+    const visible = all.filter(isFindable);
+
+    // Everything is here already, so a filter only picks from it. Unless the CMS
+    // stopped at the limit: then the rest of that type has to be asked for.
+    const perType = filter && allCut ? await Promise.all(filter.types.map(ask)) : null;
+    const items = perType ? perType.flat().filter(isFindable) : filter ? visible.filter((i) => filter.types.includes(i.type)) : visible;
+
     const words = searchWords(query);
     // The CMS ranks by how often the words occur, wherever they are. A page NAMED
     // for them is what most people want, so those go first, in the CMS's order.
     const inTitle = (item: Delivered) => wordsFound(titleOf(item), words);
     const ranked = [...items].sort((a, b) => inTitle(b) - inTitle(a));
-    return { hits: ranked.flatMap((item) => toHit(item, startId, words)), failed: false };
+    return {
+      hits: ranked.map((item) => toHit(item, startId, words)),
+      failed: false,
+      more: perType ? perType.some((found) => found.length >= SEARCH_LIMIT) : allCut,
+      filters: filterOptions(visible, allCut, filter),
+    };
   } catch {
-    return { hits: [], failed: true };
+    return { ...NOTHING, failed: true };
   }
 }
+
+/** Only the filters that lead somewhere, plus the chosen one, which must not vanish while typing. */
+function filterOptions(items: Delivered[], cut: boolean, chosen: SearchFilter | null): FilterOption[] {
+  const options = SEARCH_FILTERS.map((f) => ({
+    key: f.key,
+    label: f.label,
+    active: f === chosen,
+    count: cut ? null : items.filter((i) => f.types.includes(i.type)).length,
+  })).filter((o) => o.active || o.count !== 0);
+  if (!chosen && options.length < 2) return [];
+  return [{ key: "", label: "All", active: !chosen, count: cut ? null : items.length }, ...options];
+}
+
+/**
+ * No URL: the page or one above it is unpublished. noIndex: the editor asked for
+ * it not to be found, the same rule sitemap.xml follows.
+ */
+const isFindable = (item: Delivered): boolean => !!item.urlPath && (item.data as Data | null)?.noIndex !== true;
 
 const titleOf = (item: Delivered): string =>
   firstStr((item.data ?? {}) as Data, ["teaserTitle", "heading", "title"]) || item.name;
 
-function toHit(item: Delivered, startId: string | null, words: string[]): SearchHit[] {
+function toHit(item: Delivered, startId: string | null, words: string[]): SearchHit {
   const data = (item.data ?? {}) as Data;
-  // No URL: the page or one above it is unpublished. noIndex: the editor asked
-  // for it not to be found, the same rule sitemap.xml follows.
-  if (!item.urlPath || data.noIndex === true) return [];
   const summary = firstStr(data, ["teaserText", "intro", "summary"]) || item.seo?.description || "";
   const title = titleOf(item);
   const body = passages(data, item.fieldTypes).filter((text) => text !== title);
-  return [
-    {
-      // The start page is canonically "/", not its own slug.
-      href: item.documentId === startId ? "/" : item.urlPath,
-      title,
-      text: highlight(excerpt(summary, body, words), words),
-    },
-  ];
+  return {
+    // The start page is canonically "/", not its own slug.
+    href: item.documentId === startId ? "/" : (item.urlPath ?? "/"),
+    title,
+    text: highlight(excerpt(summary, body, words), words),
+  };
 }

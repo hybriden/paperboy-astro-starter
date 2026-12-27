@@ -2,7 +2,7 @@
 /** The results alone, without the page around them, for the live search on /search. */
 import SearchResults from "../../components/SearchResults.astro";
 import { isPreview } from "../../lib/cms";
-import { searchQuery, searchSite } from "../../lib/search";
+import { searchFilter, searchQuery, searchSite } from "../../lib/search";
 
 export const prerender = false;
 export const partial = true;
@@ -10,13 +10,13 @@ export const partial = true;
 const env = (Astro.locals as { runtime?: { env?: Record<string, string | undefined> } }).runtime?.env;
 const query = searchQuery(Astro.url);
 const preview = await isPreview(Astro.url, env);
-const { hits, failed } = await searchSite(env, query, preview);
+const result = await searchSite(env, query, { preview, filter: searchFilter(Astro.url) });
 
-if (failed) Astro.response.status = 503;
+if (result.failed) Astro.response.status = 503;
 Astro.response.headers.set("X-Search-Results", "1");
 // Lets the browser answer at once when a letter is deleted again.
-Astro.response.headers.set("Cache-Control", preview || failed ? "no-store" : "private, max-age=60");
+Astro.response.headers.set("Cache-Control", preview || result.failed ? "no-store" : "private, max-age=60");
 Astro.response.headers.set("X-Robots-Tag", "noindex");
 ---
 
-<SearchResults query={query} hits={hits} failed={failed} />
+<SearchResults query={query} result={result} />
