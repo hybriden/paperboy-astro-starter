@@ -161,6 +161,7 @@ export interface PageInventoryEntry {
   locale: string;
   urlPath: string;
   lastmod?: string;
+  description?: string;
   noIndex?: boolean;
 }
 

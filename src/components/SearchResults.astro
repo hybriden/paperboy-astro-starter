@@ -8,9 +8,13 @@ interface Props {
   result: SearchResult;
 }
 const { query, result } = Astro.props;
-const { hits, failed, more, filters } = result;
+const { hits, failed, more, total, filters } = result;
 
 const count = more ? `The first ${hits.length} results` : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
+const allCount =
+  total !== undefined && total > hits.length
+    ? `Showing ${hits.length} of ${total} pages, latest updated first`
+    : `${total} ${total === 1 ? "page" : "pages"}, latest updated first`;
 const chosen = filters.find((f) => f.active && f.key);
 
 /** Links, so a filter works without JavaScript and can be opened or shared like any address. */
@@ -38,9 +42,9 @@ const filterHref = (key: string) =>
   <p data-search-summary>{query ? `Nothing under ${chosen.label} matches “${query}”.` : `Nothing under ${chosen.label} yet.`}</p>
 ) : query && hits.length === 0 ? (
   <p data-search-summary>Nothing matches “{query}”. Try fewer or more general words.</p>
-) : query || chosen ? (
+) : hits.length > 0 ? (
   <>
-    <p class="search__count" data-search-summary>{count}{query && ` for “${query}”`}{chosen && ` in ${chosen.label}`}</p>
+    <p class="search__count" data-search-summary>{total === undefined ? count : allCount}{query && ` for “${query}”`}{chosen && ` in ${chosen.label}`}</p>
     <ul class="search__hits">
       {hits.map((hit) => (
         <li>
