@@ -1,0 +1,31 @@
+# Weekly updates, small ones together in one PR. CI has to pass before any of them is merged.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Its own project, not a routine update: the type checker has to support it first.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Node majors are chosen, not followed: CI, the image and the demo move together.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
