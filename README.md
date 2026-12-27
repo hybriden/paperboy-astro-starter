@@ -326,7 +326,7 @@ language, and the last word matches while it is still being typed. Pages with th
 in their title come first, and each result shows where it matched. Pages marked `noindex` are left out.
 Visitors can narrow a search with the filters you name in `src/lib/search-filters.ts`,
 each over one or more content types; only those with a match are shown. Chosen before
-anything is typed, a filter lists what it holds. The route wins over a CMS page at `/search`; without a use for it, delete
+anything is typed, a filter lists what it holds, and All the 12 latest updated pages. The route wins over a CMS page at `/search`; without a use for it, delete
 `src/pages/search.astro`, `src/pages/search/` and the link in `SiteHeader.astro`.
 
 **`robots.txt` and `security.txt` are generated** by the CMS from your content and

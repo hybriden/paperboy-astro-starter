@@ -1,5 +1,5 @@
 import type { Delivered } from "@paperboycms/client";
-import { cms, config, fetchPageInventory, fetchStartPageId, type Env } from "./cms";
+import { cms, config, fetchPageInventory, fetchStartPageId, type Env, type PageInventoryEntry } from "./cms";
 import { excerpt, highlight, passages, searchWords, wordsFound, type Segment } from "./search-text";
 import { SEARCH_FILTERS, type SearchFilter } from "./search-filters";
 import { firstStr, type Data } from "./values";
@@ -21,6 +21,8 @@ export interface SearchResult {
   failed: boolean;
   /** There may be more than these: the CMS answers with at most SEARCH_LIMIT and no total. */
   more: boolean;
+  /** How many pages the site has, when `hits` is only the first of them all. */
+  total?: number;
   /** "All" first. Empty when there is nothing to choose between. */
   filters: FilterOption[];
 }
@@ -36,6 +38,8 @@ export interface FilterOption {
 /** The most the CMS gives for one search. */
 export const SEARCH_LIMIT = 100;
 const MAX_QUERY = 200;
+/** How many pages All shows before a search. The same as a list page's default. */
+export const PAGE_SIZE = 12;
 
 /** `?q=` as typed, trimmed to something worth asking about. */
 export const searchQuery = (url: URL): string =>
@@ -81,7 +85,7 @@ export async function searchSite(
   }
 }
 
-/** Nothing typed yet: the filters to start from, and what the chosen one holds. */
+/** Nothing typed yet: the filters to start from, and what the chosen one holds. All holds every page. */
 async function browse(env: Env, preview: boolean, filter: SearchFilter | null): Promise<SearchResult> {
   const listType = async (type: string) =>
     (await cms(env, preview).list(type, {
@@ -91,26 +95,43 @@ async function browse(env: Env, preview: boolean, filter: SearchFilter | null): 
       populate: 0,
     })).items;
   try {
-    const [inventory, startId, ...lists] = await Promise.all([
+    const [inventory, start, ...lists] = await Promise.all([
       fetchPageInventory(env),
-      fetchStartPageId(env),
+      cms(env).startPage({ populate: 0, locale: config(env).locale || undefined }).catch(() => null),
       ...(filter?.types ?? []).map(listType),
     ]);
-    const onSite = new Set(inventory.filter((p) => !p.noIndex).map((p) => p.type));
+    const startId = start?.documentId ?? null;
+    const pages = sitePages(inventory, config(env).locale || start?.locale || "");
+    const onSite = new Set(pages.map((p) => p.type));
     const options = SEARCH_FILTERS.filter((f) => f === filter || f.types.some((t) => onSite.has(t)));
+    const filters = withAll(options.map((f) => ({ key: f.key, label: f.label, active: f === filter, count: null })), null);
+    if (!filter) {
+      const hits = pages.slice(0, PAGE_SIZE).map((p) => ({
+        href: p.documentId === startId ? "/" : p.urlPath,
+        title: p.name,
+        text: highlight(excerpt(p.description ?? "", [], []), []),
+      }));
+      return { hits, failed: false, more: false, total: pages.length, filters };
+    }
     const hits = lists.flat().filter(isFindable).map((item) => toHit(item, startId, []));
     // The CMS sorts each type by itself; names have to be sorted together.
-    if (!filter?.newestFirst) hits.sort((a, b) => a.title.localeCompare(b.title));
+    if (!filter.newestFirst) hits.sort((a, b) => a.title.localeCompare(b.title));
     return {
       hits,
       failed: false,
       more: lists.some((found) => found.length >= SEARCH_LIMIT),
-      filters: withAll(options.map((f) => ({ key: f.key, label: f.label, active: f === filter, count: null })), null),
+      filters,
     };
   } catch {
     return { ...NOTHING, failed: true };
   }
 }
+
+/** The pages of one language, the latest updated first. The inventory has every language. */
+const sitePages = (inventory: PageInventoryEntry[], locale: string): PageInventoryEntry[] =>
+  inventory
+    .filter((p) => !p.noIndex && p.urlPath && (!locale || p.locale.toLowerCase() === locale.toLowerCase()))
+    .sort((a, b) => (b.lastmod ?? "").localeCompare(a.lastmod ?? ""));
 
 /** Only the filters that lead somewhere, plus the chosen one, which must not vanish while typing. */
 function filterOptions(items: Delivered[], cut: boolean, chosen: SearchFilter | null): FilterOption[] {

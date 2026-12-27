@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Search from "../pages/search.astro";
 import Results from "../pages/search/results.astro";
 import { liveQuery } from "./live-search";
-import { SEARCH_LIMIT, searchFilter, searchQuery, searchSite } from "./search";
+import { PAGE_SIZE, SEARCH_LIMIT, searchFilter, searchQuery, searchSite } from "./search";
 
 const page = (documentId: string, data: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
   documentId,
@@ -35,14 +35,14 @@ function stubCms(items: unknown[], status = 200) {
       return Response.json(status === 200 ? { items: found.slice(0, Number(url.searchParams.get("limit"))), total: 0 } : { message: "down" }, { status });
     }
     if (url.pathname.endsWith("/delivery/pages")) {
-      return Response.json({ pages: (items as ReturnType<typeof page>[]).map((i) => ({ type: i.type, noIndex: i.data.noIndex === true })) });
+      return Response.json({ pages: (items as ReturnType<typeof page>[]).map((i) => ({ locale: "en", ...i, noIndex: i.data.noIndex === true })) });
     }
     const listed = /\/delivery\/content$/.test(url.pathname) ? url.searchParams.get("type") : null;
     if (listed) {
       lists.push(url);
       return Response.json({ items: items.filter((i) => (i as { type: string }).type === listed), total: 0, cv: 1 });
     }
-    if (url.pathname.includes("start")) return Response.json(page("home", {}));
+    if (url.pathname.includes("start")) return Response.json(page("home", {}, { locale: "en" }));
     return Response.json({ message: "none" }, { status: 404 });
   });
   return asked;
@@ -133,7 +133,7 @@ describe("filters", () => {
     const asked = stubCms([page("a", {}), person("p"), page("f", { noIndex: true }, { type: "FaqPage" })]);
     const start = await searchSite(undefined, "");
     expect(start.filters.map((f) => [f.key, f.count, f.active])).toEqual([["", null, true], ["articles", null, false], ["people", null, false]]);
-    expect(start.hits).toEqual([]);
+    expect(start.hits.map((h) => h.href)).toEqual(["/a", "/p"]);
     const html = await (await render("/search?in=articles")).text();
     expect(html).toContain('href="/a"');
     expect(html).not.toContain('href="/p"');
@@ -141,6 +141,17 @@ describe("filters", () => {
     expect(html).toMatch(/<a href="\/search\?in=people"/);
     expect(lists.map((u) => u.searchParams.get("sort"))).toEqual(["-publishedAt"]);
     expect(asked).toEqual([]);
+  });
+
+  it("lists the first page of every page under All, latest updated first, in one language", async () => {
+    const many = Array.from({ length: PAGE_SIZE + 3 }, (_, i) =>
+      page(`a${i}`, {}, { lastmod: `2026-01-${String(i + 10)}`, description: `About ${i}` }));
+    stubCms([...many, page("home", {}, { lastmod: "2026-02-01" }), page("nb", {}, { locale: "nb" }), page("n", { noIndex: true })]);
+    const { hits, total } = await searchSite(undefined, "");
+    expect(total).toBe(PAGE_SIZE + 4);
+    expect(hits).toHaveLength(PAGE_SIZE);
+    expect([hits[0]!.href, hits[1]!.href, plain(hits[1]!.text)]).toEqual(["/", "/a14", "About 14"]);
+    expect(await (await render("/search")).text()).toContain(`Showing ${PAGE_SIZE} of ${PAGE_SIZE + 4} pages, latest updated first`);
   });
 
   it("keeps the chosen filter, and a way out, when it has no match", async () => {

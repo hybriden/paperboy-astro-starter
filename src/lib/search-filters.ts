@@ -6,7 +6,7 @@
  * button nobody understands. Pages of a type not named here are found under All.
  * Empty the list for a search without filters.
  *
- * They can be chosen before anything is typed, and then list what they hold.
+ * They can be chosen before anything is typed, and then list what they hold. All starts with the latest updated pages.
  *
  * `key` is what the address says (?in=articles), so changing it breaks links.
  */
