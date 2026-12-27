@@ -16,6 +16,8 @@ const page = (documentId: string, data: Record<string, unknown>, over: Record<st
   ...over,
 });
 
+const plain = (segments: { text: string }[]) => segments.map((s) => s.text).join("");
+
 let host = 0;
 /** A CMS answering every search with `items`; returns the search URLs it was asked for. */
 function stubCms(items: unknown[], status = 200) {
@@ -48,15 +50,21 @@ afterEach(() => {
 describe("searchSite", () => {
   it("turns pages into hits: the teaser wins, and the start page links to /", async () => {
     stubCms([page("home", { heading: "Welcome" }), page("a", { heading: "Long heading", teaserTitle: "Short", teaserText: "Why" })]);
-    expect((await searchSite(undefined, "x")).hits).toEqual([
-      { href: "/", title: "Welcome", text: "" },
-      { href: "/a", title: "Short", text: "Why" },
+    const { hits } = await searchSite(undefined, "x");
+    expect(hits.map((h) => [h.href, h.title, plain(h.text)])).toEqual([
+      ["/", "Welcome", ""],
+      ["/a", "Short", "Why"],
     ]);
   });
 
   it("leaves out pages without a URL and pages marked noIndex", async () => {
     stubCms([page("a", {}, { urlPath: null }), page("b", { noIndex: true }), page("c", {})]);
     expect((await searchSite(undefined, "x")).hits.map((h) => h.title)).toEqual(["Name of c"]);
+  });
+
+  it("puts pages named for the words first, else keeps the CMS's order", async () => {
+    stubCms([page("a", { heading: "About us" }), page("b", { heading: "Services" }), page("c", { heading: "Content operations" })]);
+    expect((await searchSite(undefined, "conten")).hits.map((h) => h.href)).toEqual(["/c", "/a", "/b"]);
   });
 
   it("asks the CMS nothing for an empty query", async () => {
@@ -83,6 +91,12 @@ describe("/search", () => {
     expect(html).toContain("1 result for");
     expect(html).toMatch(/<input[^>]*name="q"[^>]*value="design"/);
     expect(html).toContain('content="noindex, follow"');
+  });
+
+  it("shows and marks the words that matched, without trusting them as HTML", async () => {
+    stubCms([page("a", { heading: "T", intro: "I", quote: "<b>design</b> wins" }, { fieldTypes: { heading: "text", intro: "text", quote: "text" } })]);
+    const html = await (await render("/search?q=design")).text();
+    expect(html).toMatch(/&lt;b&gt;<mark[^>]*>design<\/mark>&lt;\/b&gt; wins/);
   });
 
   it("escapes what the visitor typed", async () => {

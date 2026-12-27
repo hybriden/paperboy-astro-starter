@@ -1,5 +1,6 @@
 import type { Delivered } from "@paperboycms/client";
 import { cms, config, fetchStartPageId, type Env } from "./cms";
+import { excerpt, highlight, passages, searchWords, wordsFound, type Segment } from "./search-text";
 import { firstStr, type Data } from "./values";
 
 /**
@@ -10,7 +11,7 @@ import { firstStr, type Data } from "./values";
 export interface SearchHit {
   href: string;
   title: string;
-  text: string;
+  text: Segment[];
 }
 
 export interface SearchResult {
@@ -34,23 +35,34 @@ export async function searchSite(env: Env, query: string, preview = false): Prom
       cms(env, preview).search(query, { limit: SEARCH_LIMIT, locale: config(env).locale || undefined }),
       fetchStartPageId(env),
     ]);
-    return { hits: items.flatMap((item) => toHit(item, startId)), failed: false };
+    const words = searchWords(query);
+    // The CMS ranks by how often the words occur, wherever they are. A page NAMED
+    // for them is what most people want, so those go first, in the CMS's order.
+    const inTitle = (item: Delivered) => wordsFound(titleOf(item), words);
+    const ranked = [...items].sort((a, b) => inTitle(b) - inTitle(a));
+    return { hits: ranked.flatMap((item) => toHit(item, startId, words)), failed: false };
   } catch {
     return { hits: [], failed: true };
   }
 }
 
-function toHit(item: Delivered, startId: string | null): SearchHit[] {
+const titleOf = (item: Delivered): string =>
+  firstStr((item.data ?? {}) as Data, ["teaserTitle", "heading", "title"]) || item.name;
+
+function toHit(item: Delivered, startId: string | null, words: string[]): SearchHit[] {
   const data = (item.data ?? {}) as Data;
   // No URL: the page or one above it is unpublished. noIndex: the editor asked
   // for it not to be found, the same rule sitemap.xml follows.
   if (!item.urlPath || data.noIndex === true) return [];
+  const summary = firstStr(data, ["teaserText", "intro", "summary"]) || item.seo?.description || "";
+  const title = titleOf(item);
+  const body = passages(data, item.fieldTypes).filter((text) => text !== title);
   return [
     {
       // The start page is canonically "/", not its own slug.
       href: item.documentId === startId ? "/" : item.urlPath,
-      title: firstStr(data, ["teaserTitle", "heading", "title"]) || item.name,
-      text: firstStr(data, ["teaserText", "intro", "summary"]) || item.seo?.description || "",
+      title,
+      text: highlight(excerpt(summary, body, words), words),
     },
   ];
 }
