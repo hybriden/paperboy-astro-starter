@@ -16,8 +16,8 @@
   },
   "dependencies": {
     "@astrojs/node": "^11.1.4",
-    "@paperboycms/client": "^0.8.0",
-    "@paperboycms/preview": "^0.8.0",
+    "@paperboycms/client": "^0.8.1",
+    "@paperboycms/preview": "^0.9.1",
     "astro": "^7.2.5"
   },
   "devDependencies": {

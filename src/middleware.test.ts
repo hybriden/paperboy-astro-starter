@@ -90,6 +90,29 @@ describe("the same-origin form guard", () => {
   });
 });
 
+describe("who may frame the site (ADMIN_ORIGINS)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const csp = async () => {
+    const res = await onRequest(ctx({ method: "GET", contentType: null, url: "http://demo.example/" }), next);
+    return (res as Response).headers.get("content-security-policy");
+  };
+
+  it("allows only the named admins once set", async () => {
+    vi.stubEnv("ADMIN_ORIGINS", "https://cms.example.com, http://localhost:8090");
+    expect(await csp()).toBe("frame-ancestors 'self' https://cms.example.com http://localhost:8090");
+  });
+
+  it("drops entries that are not origins, so none can add a directive", async () => {
+    vi.stubEnv("ADMIN_ORIGINS", "cms.example.com, *, https://ok.example.com/admin; script-src *");
+    expect(await csp()).toBe("frame-ancestors 'self' https://ok.example.com");
+  });
+
+  it("changes nothing while unset, so an existing deployment keeps its preview", async () => {
+    expect(await csp()).toBeNull();
+  });
+});
+
 describe("the A/B visitor cookie (pb_vid)", () => {
   afterEach(() => vi.unstubAllEnvs());
 

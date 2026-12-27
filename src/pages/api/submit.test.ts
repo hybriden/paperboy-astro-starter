@@ -140,6 +140,20 @@ describe("POST /api/submit — what it sends to the CMS", () => {
     expect(sent.elapsedMs).toBeGreaterThanOrEqual(9000);
   });
 
+  it("passes the visitor's address on, from the header the deployer named only", async () => {
+    const forwarded = async (headers: Record<string, string>) => {
+      const spy = cmsReplies(200, { submissionId: "sub_1" });
+      vi.stubGlobal("fetch", spy);
+      await POST(context(fields(), headers));
+      return new Headers(spy.mock.calls[0]?.[1]?.headers).get("x-forwarded-for");
+    };
+    expect(await forwarded({ "x-forwarded-for": "6.6.6.6", "cf-connecting-ip": "203.0.113.9" })).toBeNull();
+    vi.stubEnv("PAPERBOY_CLIENT_IP_HEADER", "cf-connecting-ip");
+    expect(await forwarded({ "x-forwarded-for": "6.6.6.6", "cf-connecting-ip": "203.0.113.9" })).toBe("203.0.113.9");
+    expect(await forwarded({ "x-forwarded-for": "6.6.6.6" })).toBeNull();
+    expect(await forwarded({ "cf-connecting-ip": "not an address" })).toBeNull();
+  });
+
   it("carries the page's A/B exposures as the CMS's experiments, never as an answer", async () => {
     const spy = cmsReplies(200, { submissionId: "sub_1" });
     vi.stubGlobal("fetch", spy);
