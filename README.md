@@ -326,7 +326,8 @@ kept for a minute, so a new one can take that long to work. See
 **Search is built in.** `/search`, linked from the header, shows results as you type,
 from three characters. Underneath it is a plain GET form, so the button does the same
 without JavaScript. The CMS does the searching: words are matched in the page's
-language, and the last word matches while it is still being typed. Pages marked `noindex` are left out. The
+language, and the last word matches while it is still being typed. Pages with the words
+in their title come first, and each result shows where it matched. Pages marked `noindex` are left out. The
 route wins over a CMS page at `/search`; without a use for it, delete
 `src/pages/search.astro`, `src/pages/search/` and the link in `SiteHeader.astro`.
 
@@ -382,6 +383,8 @@ src/
     values.ts          delivered field shapes -> typed values
     redirects.ts       the CMS's redirect rules, where no page answers
     search.ts          site search, from the CMS to result links
+    search-text.ts     why a page matched: excerpt and highlight
+    live-search.ts     when typing starts a search
     editing.ts         data-pb-* markers, preview only
     teaser.ts          a block or page -> teaser card props
     fixtures.ts        sample content for the kitchen sink and the tests

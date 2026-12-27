@@ -25,7 +25,7 @@ const count =
       {hits.map((hit) => (
         <li>
           <h2 class="search__title"><a href={withPreview(hit.href, Astro.url)}>{hit.title}</a></h2>
-          {hit.text && <p class="search__text">{hit.text}</p>}
+          {hit.text.length > 0 && <p class="search__text">{hit.text.map((s) => (s.hit ? <mark>{s.text}</mark> : s.text))}</p>}
         </li>
       ))}
     </ul>
@@ -49,5 +49,10 @@ const count =
   .search__text {
     margin-top: 0.5rem;
     color: var(--pb-muted);
+  }
+  .search__hits mark {
+    background: var(--pb-accent);
+    color: var(--pb-on-accent);
+    border-radius: 3px;
   }
 </style>

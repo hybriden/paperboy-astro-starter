@@ -36,7 +36,7 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
     <form class="search__form" role="search" method="GET" action="/search" data-search-form>
       {credential.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
       <label class="pb-visually-hidden" for="search-q">Search this site</label>
-      <input class="search__input" id="search-q" type="search" name="q" value={query} maxlength="200" autocomplete="off" enterkeyhint="search" />
+      <input class="search__input" id="search-q" type="search" name="q" value={query} maxlength="200" autocomplete="off" enterkeyhint="search" autocapitalize="off" spellcheck="false" autofocus={!query} />
       <button class="pb-btn pb-btn--accent" type="submit">Search</button>
     </form>
 
@@ -72,6 +72,8 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
   .search__form .pb-btn { padding-inline: clamp(1rem, 0.5rem + 2vw, 2.25rem); }
   /* Only when an answer is slow: a flicker on every keystroke is worse than none. */
   [data-search-results] { transition: opacity 120ms ease; }
+  [data-search-results][aria-busy="true"]:empty::before { content: "Searching…"; }
+  [data-search-results]:empty { opacity: 0; }
   [data-search-results][aria-busy="true"] {
     opacity: 0.5;
     transition-delay: 250ms;
@@ -79,23 +81,28 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
 </style>
 
 <script>
-  import { liveQuery } from "../lib/live-search";
+  import { liveQuery, normalizeQuery } from "../lib/live-search";
 
   const PAUSE_MS = 200;
+  const HINT_MS = 1200;
   const form = document.querySelector<HTMLFormElement>("[data-search-form]");
   const input = form?.querySelector<HTMLInputElement>("input[name=q]");
   const results = document.querySelector<HTMLElement>("[data-search-results]");
   const status = document.querySelector<HTMLElement>("[data-search-status]");
 
   if (form && input && results && status) {
-    let shown = liveQuery(input.value);
+    // What was asked for last, and what the results on screen answer. The same, once an answer is in.
+    let current = normalizeQuery(input.value);
+    let answered = current;
     let timer: number | undefined;
     let running: AbortController | undefined;
 
     const show = (html: string, query: string) => {
       results.innerHTML = html;
       results.removeAttribute("aria-busy");
+      answered = query;
       status.textContent = results.querySelector("[data-search-summary]")?.textContent ?? "";
+      document.title = query ? `Search: ${query}` : "Search";
       // The address follows the search, so Back from a result, a reload and a
       // copied link all return to it. Replaced, not pushed: no history entry per letter.
       const url = new URL(location.href);
@@ -116,29 +123,59 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
         // anything else that failed is some proxy's error page.
         if (!res.headers.has("x-search-results")) throw new Error(`HTTP ${res.status}`);
         const html = await res.text();
-        if (!request.signal.aborted) show(html, query);
+        if (request.signal.aborted) return;
+        show(html, query);
+        if (!res.ok) current = answered = "";
       } catch {
         if (request.signal.aborted) return;
-        // Offline or blocked: the old hits do not answer this query, so say so. The next letter tries again.
+        // Offline or blocked: the old hits do not answer this query, so say so.
         show("<p data-search-summary>Search is not available right now. Please try again in a moment.</p>", query);
-        shown = "";
+        // So the next letter, or Enter, tries again.
+        current = answered = "";
       }
     };
 
-    const update = () => {
-      const query = liveQuery(input.value);
-      if (query === shown) return;
-      shown = query;
+    /** Answer `query` after `wait`, dropping whatever was on its way. */
+    const ask = (query: string, wait: number) => {
+      if (query === current) return;
+      current = query;
       clearTimeout(timer);
       running?.abort();
-      if (!query) show("", "");
-      else timer = window.setTimeout(() => void search(query), PAUSE_MS);
+      if (query) timer = window.setTimeout(() => void search(query), wait);
+      else show("", "");
+    };
+
+    const typed = () => {
+      ask(liveQuery(input.value), PAUSE_MS);
+      // One or two letters and then nothing: say why nothing is happening.
+      if (!current && normalizeQuery(input.value)) {
+        clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          results.innerHTML = "<p data-search-summary>Keep typing, or press Search.</p>";
+        }, HINT_MS);
+      } else if (!current) {
+        clearTimeout(timer);
+        results.replaceChildren();
+      }
     };
 
     // Not while composing (Japanese, Chinese, dead keys): half a character is not a word yet.
     input.addEventListener("input", (event) => {
-      if (!(event as InputEvent).isComposing) update();
+      if (!(event as InputEvent).isComposing) typed();
     });
-    input.addEventListener("compositionend", update);
+    input.addEventListener("compositionend", typed);
+
+    // Enter and the button answer in place too, at once and for short words as well.
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const query = normalizeQuery(input.value);
+      if (!query) return input.focus();
+      if (query !== answered) {
+        current = "";
+        ask(query, 0);
+      }
+      // On a phone, put the keyboard away so the results can be seen.
+      if (matchMedia("(pointer: coarse)").matches) input.blur();
+    });
   }
 </script>
