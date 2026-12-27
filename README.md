@@ -319,14 +319,18 @@ where no page answers, so a rule can never hide a live page, and reports hits an
 kept for a minute, so a new one can take that long to work. See
 `src/lib/redirects.ts`.
 
-**Search is built in.** `/search`, linked from the header, shows results as you type,
-from three characters. Underneath it is a plain GET form, so the button does the same
-without JavaScript. The CMS does the searching: words are matched in the page's
-language, and the last word matches while it is still being typed. Pages with the words
-in their title come first, and each result shows where it matched. Pages marked `noindex` are left out.
-Visitors can narrow a search with the filters you name in `src/lib/search-filters.ts`,
-each over one or more content types; only those with a match are shown. Chosen before
-anything is typed, a filter lists what it holds, and All the 12 latest updated pages. The route wins over a CMS page at `/search`; without a use for it, delete
+**Search is built in.** `/search`, linked from the header, takes a query, a filter and a
+page number, and all three are optional: it opens on every page, latest updated first.
+Results follow the typing from three characters. Underneath it is a plain GET form, so
+it works without JavaScript too, and every search has its own address.
+
+The CMS does the searching: words are matched in the page's language, and the last word
+matches while it is still being typed. Pages with the words in their title come first,
+and each result shows where it matched. Pages marked `noindex` are left out. You name
+the filters in `src/lib/search-filters.ts`, each over one or more content types; only
+those with a match are shown.
+
+The route wins over a CMS page at `/search`; without a use for it, delete
 `src/pages/search.astro`, `src/pages/search/` and the link in `SiteHeader.astro`.
 
 **`robots.txt` and `security.txt` are generated** by the CMS from your content and

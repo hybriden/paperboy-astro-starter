@@ -1,7 +1,8 @@
 ---
 /**
- * /search?q=…&in=… — a plain GET form, so it works without JavaScript and a result
- * page can be linked to and bookmarked. The CMS does the searching (src/lib/search.ts).
+ * /search?q=…&in=…&page=… — a plain GET form, so it works without JavaScript and a result
+ * page can be linked to and bookmarked. Opened without any of them it is a search
+ * like the others: no query, All, page one. The searching is in src/lib/search.ts.
  *
  * With JavaScript the results also follow the typing: from LIVE_MIN characters the
  * script below fetches /search/results, which renders the same component.
@@ -14,7 +15,7 @@
 import Layout from "../layouts/Base.astro";
 import SearchResults from "../components/SearchResults.astro";
 import { config, isPreview } from "../lib/cms";
-import { searchFilter, searchQuery, searchSite } from "../lib/search";
+import { search, searchInput } from "../lib/search";
 
 export const prerender = false;
 
@@ -23,9 +24,9 @@ const cfg = config(env);
 if (!cfg.apiUrl || !cfg.publicKey) return Astro.rewrite("/not-configured");
 
 const preview = await isPreview(Astro.url, env);
-const query = searchQuery(Astro.url);
-const filter = searchFilter(Astro.url);
-const result = await searchSite(env, query, { preview, filter });
+const input = searchInput(Astro.url);
+const { query, filter } = input;
+const result = await search(env, input, preview);
 if (result.failed) Astro.response.status = 503;
 
 // A GET form replaces the query string, so the filter and a preview credential have to ride along as fields.
@@ -40,7 +41,7 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
       {filter && <input type="hidden" name="in" value={filter.key} />}
       {credential.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
       <label class="pb-visually-hidden" for="search-q">Search this site</label>
-      <input class="search__input" id="search-q" type="search" name="q" value={query} maxlength="200" autocomplete="off" enterkeyhint="search" autocapitalize="off" spellcheck="false" autofocus={!query && !filter} />
+      <input class="search__input" id="search-q" type="search" name="q" value={query} maxlength="200" autocomplete="off" enterkeyhint="search" autocapitalize="off" spellcheck="false" autofocus={!Astro.url.searchParams.size} />
       <button class="pb-btn pb-btn--accent" type="submit">Search</button>
     </form>
 
@@ -106,7 +107,8 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
     /** One search: the words and the filter. Either may be empty. */
     const keyOf = (query: string) => `${filter} ${query}`;
     // What was asked for last, and what the results on screen answer. The same, once an answer is in.
-    let current = keyOf(normalizeQuery(input.value));
+    // On a later page nothing counts as answered, so the same filter leads back to the first.
+    let current = new URLSearchParams(location.search).has("page") ? "" : keyOf(normalizeQuery(input.value));
     let answered = current;
     let hintTimer: number | undefined;
     let timer: number | undefined;
@@ -117,6 +119,8 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
         if (value) params.set(name, value);
         else params.delete(name);
       }
+      // Another search starts on its first page.
+      params.delete("page");
       return params;
     };
 

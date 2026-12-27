@@ -1,25 +1,29 @@
 ---
-/** The outcome of a search. Rendered into /search, and alone by /search/results as the visitor types. */
+/** The answer to a search. Rendered into /search, and alone by /search/results as the visitor types. */
 import { withPreview } from "../lib/cms";
-import type { SearchResult } from "../lib/search";
+import { searchHref, type SearchResult } from "../lib/search";
 
 interface Props {
   query: string;
   result: SearchResult;
 }
 const { query, result } = Astro.props;
-const { hits, failed, more, total, filters } = result;
-
-const count = more ? `The first ${hits.length} results` : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
-const allCount =
-  total !== undefined && total > hits.length
-    ? `Showing ${hits.length} of ${total} pages, latest updated first`
-    : `${total} ${total === 1 ? "page" : "pages"}, latest updated first`;
+const { hits, total, atLeast, page, pages, filters, failed } = result;
 const chosen = filters.find((f) => f.active && f.key);
 
-/** Links, so a filter works without JavaScript and can be opened or shared like any address. */
-const filterHref = (key: string) =>
-  withPreview(`/search?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(key ? { in: key } : {}) })}`, Astro.url);
+const where = chosen ? ` in ${chosen.label}` : "";
+const noun = query ? "result" : "page";
+const count = `${atLeast ? "At least " : ""}${total} ${total === 1 ? noun : `${noun}s`}`;
+const summary = failed
+  ? "Search is not available right now. Please try again in a moment."
+  : total > 0
+    ? query ? `${count} for “${query}”${where}` : `${count}${where}, latest updated first`
+    : query
+      ? `Nothing${where} matches “${query}”.${chosen ? "" : " Try fewer or more general words."}`
+      : `No pages${where} yet.`;
+
+/** Links, so filters and pages work without JavaScript and can be opened or shared like any address. */
+const href = (filter: string, toPage = 1) => withPreview(searchHref({ query, filter, page: toPage }), Astro.url);
 ---
 
 {filters.length > 0 && (
@@ -27,7 +31,7 @@ const filterHref = (key: string) =>
     <ul>
       {filters.map((f) => (
         <li>
-          <a href={filterHref(f.key)} data-search-filter={f.key} aria-current={f.active ? "true" : undefined}>
+          <a href={href(f.key)} data-search-filter={f.key} aria-current={f.active ? "true" : undefined}>
             {f.label}{f.count !== null && <span class="search__filter-count"> {f.count}</span>}
           </a>
         </li>
@@ -36,27 +40,37 @@ const filterHref = (key: string) =>
   </nav>
 )}
 
-{failed ? (
-  <p data-search-summary>Search is not available right now. Please try again in a moment.</p>
-) : hits.length === 0 && chosen ? (
-  <p data-search-summary>{query ? `Nothing under ${chosen.label} matches “${query}”.` : `Nothing under ${chosen.label} yet.`}</p>
-) : query && hits.length === 0 ? (
-  <p data-search-summary>Nothing matches “{query}”. Try fewer or more general words.</p>
-) : hits.length > 0 ? (
-  <>
-    <p class="search__count" data-search-summary>{total === undefined ? count : allCount}{query && ` for “${query}”`}{chosen && ` in ${chosen.label}`}</p>
-    <ul class="search__hits">
-      {hits.map((hit) => (
-        <li>
-          <h2 class="search__title"><a href={withPreview(hit.href, Astro.url)}>{hit.title}</a></h2>
-          {hit.text.length > 0 && <p class="search__text">{hit.text.map((s) => (s.hit ? <mark>{s.text}</mark> : s.text))}</p>}
-        </li>
-      ))}
-    </ul>
-  </>
-) : null}
+<p class="search__count" data-search-summary>{summary}</p>
+
+{hits.length > 0 && (
+  <ul class="search__hits">
+    {hits.map((hit) => (
+      <li>
+        <h2 class="search__title"><a href={withPreview(hit.href, Astro.url)}>{hit.title}</a></h2>
+        {hit.text.length > 0 && <p class="search__text">{hit.text.map((s) => (s.hit ? <mark>{s.text}</mark> : s.text))}</p>}
+      </li>
+    ))}
+  </ul>
+)}
+
+{pages > 1 && (
+  <nav class="search__pager" aria-label="Pagination">
+    {page > 1 && <a class="pb-btn pb-btn--ghost" href={href(chosen?.key ?? "", page - 1)} rel="prev">Previous</a>}
+    <span>Page {page} of {pages}</span>
+    {page < pages && <a class="pb-btn pb-btn--ghost" href={href(chosen?.key ?? "", page + 1)} rel="next">Next</a>}
+  </nav>
+)}
 
 <style>
+  .search__pager {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--pb-gap);
+    margin-top: 1.5rem;
+    font-size: var(--pb-text-small);
+    color: var(--pb-muted);
+  }
   .search__filters { margin-bottom: 1.5rem; }
   .search__filters ul {
     display: flex;
