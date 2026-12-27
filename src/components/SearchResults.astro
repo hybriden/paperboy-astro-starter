@@ -1,26 +1,46 @@
 ---
 /** The outcome of a search. Rendered into /search, and alone by /search/results as the visitor types. */
 import { withPreview } from "../lib/cms";
-import { SEARCH_LIMIT, type SearchHit } from "../lib/search";
+import type { SearchResult } from "../lib/search";
 
 interface Props {
   query: string;
-  hits: SearchHit[];
-  failed: boolean;
+  result: SearchResult;
 }
-const { query, hits, failed } = Astro.props;
+const { query, result } = Astro.props;
+const { hits, failed, more, filters } = result;
 
-const count =
-  hits.length >= SEARCH_LIMIT ? `The first ${hits.length} results` : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
+const count = more ? `The first ${hits.length} results` : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
+const chosen = filters.find((f) => f.active && f.key);
+
+/** Links, so a filter works without JavaScript and can be opened or shared like any address. */
+const filterHref = (key: string) =>
+  withPreview(`/search?${new URLSearchParams({ q: query, ...(key ? { in: key } : {}) })}`, Astro.url);
 ---
+
+{query && filters.length > 0 && (
+  <nav class="search__filters" aria-label="Filter results">
+    <ul>
+      {filters.map((f) => (
+        <li>
+          <a href={filterHref(f.key)} data-search-filter={f.key} aria-current={f.active ? "true" : undefined}>
+            {f.label}{f.count !== null && <span class="search__filter-count"> {f.count}</span>}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </nav>
+)}
 
 {failed ? (
   <p data-search-summary>Search is not available right now. Please try again in a moment.</p>
+) : query && hits.length === 0 && chosen ? (
+  <p data-search-summary>Nothing under {chosen.label} matches “{query}”.</p>
 ) : query && hits.length === 0 ? (
   <p data-search-summary>Nothing matches “{query}”. Try fewer or more general words.</p>
 ) : query ? (
   <>
-    <p class="search__count" data-search-summary>{count} for “{query}”</p>
+    <p class="search__count" data-search-summary>{count} for “{query}”{chosen && ` in ${chosen.label}`}</p>
     <ul class="search__hits">
       {hits.map((hit) => (
         <li>
@@ -33,6 +53,36 @@ const count =
 ) : null}
 
 <style>
+  .search__filters { margin-bottom: 1.5rem; }
+  .search__filters ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .search__filters a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    min-height: 2.75rem;
+    padding: 0.25rem 1rem;
+    border: var(--pb-border-width) solid var(--pb-line);
+    border-radius: 999px;
+    font-size: var(--pb-text-small);
+    text-decoration: none;
+  }
+  .search__filters a:hover { background: var(--pb-grey); }
+  .search__filters a:focus-visible { border-radius: 999px; }
+  .search__filters a[aria-current] {
+    background: var(--pb-panel-dark);
+    color: var(--pb-panel-dark-fg);
+  }
+  .search__filter-count {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+  }
   .search__count { color: var(--pb-muted); }
   .search__hits {
     margin: var(--pb-gap-lg) 0 0;

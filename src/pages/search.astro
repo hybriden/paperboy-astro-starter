@@ -1,10 +1,12 @@
 ---
 /**
- * /search?q=… — a plain GET form, so it works without JavaScript and a result
+ * /search?q=…&in=… — a plain GET form, so it works without JavaScript and a result
  * page can be linked to and bookmarked. The CMS does the searching (src/lib/search.ts).
  *
  * With JavaScript the results also follow the typing: from LIVE_MIN characters the
  * script below fetches /search/results, which renders the same component.
+ *
+ * The filters are named in src/lib/search-filters.ts.
  *
  * This file wins over a CMS page at /search. Delete it, and the link in
  * SiteHeader.astro, if the site does not need a search.
@@ -12,7 +14,7 @@
 import Layout from "../layouts/Base.astro";
 import SearchResults from "../components/SearchResults.astro";
 import { config, isPreview } from "../lib/cms";
-import { searchQuery, searchSite } from "../lib/search";
+import { searchFilter, searchQuery, searchSite } from "../lib/search";
 
 export const prerender = false;
 
@@ -22,10 +24,11 @@ if (!cfg.apiUrl || !cfg.publicKey) return Astro.rewrite("/not-configured");
 
 const preview = await isPreview(Astro.url, env);
 const query = searchQuery(Astro.url);
-const { hits, failed } = await searchSite(env, query, preview);
-if (failed) Astro.response.status = 503;
+const filter = searchFilter(Astro.url);
+const result = await searchSite(env, query, { preview, filter });
+if (result.failed) Astro.response.status = 503;
 
-// A GET form replaces the query string, so a preview credential has to ride along as fields.
+// A GET form replaces the query string, so the filter and a preview credential have to ride along as fields.
 const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.searchParams.has(k) ? [[k, Astro.url.searchParams.get(k)!]] : [])) : [];
 ---
 
@@ -34,13 +37,14 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
     <h1><span class="pb-highlight">Search</span></h1>
 
     <form class="search__form" role="search" method="GET" action="/search" data-search-form>
+      {filter && <input type="hidden" name="in" value={filter.key} />}
       {credential.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
       <label class="pb-visually-hidden" for="search-q">Search this site</label>
       <input class="search__input" id="search-q" type="search" name="q" value={query} maxlength="200" autocomplete="off" enterkeyhint="search" autocapitalize="off" spellcheck="false" autofocus={!query} />
       <button class="pb-btn pb-btn--accent" type="submit">Search</button>
     </form>
 
-    <div data-search-results><SearchResults query={query} hits={hits} failed={failed} /></div>
+    <div data-search-results tabindex="-1"><SearchResults query={query} result={result} /></div>
     {/* Announces the outcome; in the page from the start, or a screen reader misses the first change. */}
     <p class="pb-visually-hidden" role="status" data-search-status></p>
   </div>
@@ -71,7 +75,10 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
   }
   .search__form .pb-btn { padding-inline: clamp(1rem, 0.5rem + 2vw, 2.25rem); }
   /* Only when an answer is slow: a flicker on every keystroke is worse than none. */
-  [data-search-results] { transition: opacity 120ms ease; }
+  [data-search-results] {
+    outline: none;
+    transition: opacity 120ms ease;
+  }
   [data-search-results][aria-busy="true"]:empty::before { content: "Searching…"; }
   [data-search-results]:empty { opacity: 0; }
   [data-search-results][aria-busy="true"] {
@@ -94,11 +101,29 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
     // What was asked for last, and what the results on screen answer. The same, once an answer is in.
     let current = normalizeQuery(input.value);
     let answered = current;
+    let filter = new URLSearchParams(location.search).get("in") ?? "";
     let timer: number | undefined;
     let running: AbortController | undefined;
 
+    const withSearch = (params: URLSearchParams, query: string) => {
+      for (const [name, value] of [["q", query], ["in", filter]] as const) {
+        if (value) params.set(name, value);
+        else params.delete(name);
+      }
+      return params;
+    };
+
     const show = (html: string, query: string) => {
+      // The filters are drawn anew with every answer; the keyboard stays on the one it was on.
+      const focused = document.activeElement?.closest<HTMLElement>("[data-search-filter]")?.dataset.searchFilter;
       results.innerHTML = html;
+      if (focused !== undefined) {
+        // Gone with the other filters, when All has one kind only: stay at the results.
+        const target = results.querySelector<HTMLElement>(`[data-search-filter="${focused}"]`) ?? results;
+        target.focus({ preventScroll: true });
+      }
+      // An emptied field is a new start.
+      if (!query) filter = "";
       results.removeAttribute("aria-busy");
       answered = query;
       status.textContent = results.querySelector("[data-search-summary]")?.textContent ?? "";
@@ -106,8 +131,7 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
       // The address follows the search, so Back from a result, a reload and a
       // copied link all return to it. Replaced, not pushed: no history entry per letter.
       const url = new URL(location.href);
-      if (query) url.searchParams.set("q", query);
-      else url.searchParams.delete("q");
+      withSearch(url.searchParams, query);
       history.replaceState(history.state, "", url);
     };
 
@@ -115,8 +139,7 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
       const request = new AbortController();
       running = request;
       results.setAttribute("aria-busy", "true");
-      const params = new URLSearchParams(location.search);
-      params.set("q", query);
+      const params = withSearch(new URLSearchParams(location.search), query);
       try {
         const res = await fetch(`/search/results?${params}`, { signal: request.signal });
         // Our own "not available" message arrives as a 503 with this header;
@@ -164,6 +187,19 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
       if (!(event as InputEvent).isComposing) typed();
     });
     input.addEventListener("compositionend", typed);
+
+    // A filter answers in place. Opening one in a new tab is left to the browser.
+    results.addEventListener("click", (event) => {
+      const link = (event.target as Element).closest<HTMLElement>("[data-search-filter]");
+      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const chosen = link.dataset.searchFilter ?? "";
+      const query = normalizeQuery(input.value);
+      if (chosen === filter && query === answered) return;
+      filter = chosen;
+      current = "";
+      ask(query, 0);
+    });
 
     // Enter and the button answer in place too, at once and for short words as well.
     form.addEventListener("submit", (event) => {

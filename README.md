@@ -323,8 +323,9 @@ kept for a minute, so a new one can take that long to work. See
 from three characters. Underneath it is a plain GET form, so the button does the same
 without JavaScript. The CMS does the searching: words are matched in the page's
 language, and the last word matches while it is still being typed. Pages with the words
-in their title come first, and each result shows where it matched. Pages marked `noindex` are left out. The
-route wins over a CMS page at `/search`; without a use for it, delete
+in their title come first, and each result shows where it matched. Pages marked `noindex` are left out.
+Visitors can narrow a search with the filters you name in `src/lib/search-filters.ts`,
+each over one or more content types; only those with a match are shown. The route wins over a CMS page at `/search`; without a use for it, delete
 `src/pages/search.astro`, `src/pages/search/` and the link in `SiteHeader.astro`.
 
 **`robots.txt` and `security.txt` are generated** by the CMS from your content and
@@ -380,6 +381,7 @@ src/
     redirects.ts       the CMS's redirect rules, where no page answers
     search.ts          site search, from the CMS to result links
     search-text.ts     why a page matched: excerpt and highlight
+    search-filters.ts  the search filters: your words over content types
     live-search.ts     when typing starts a search
     editing.ts         data-pb-* markers, preview only
     teaser.ts          a block or page -> teaser card props

@@ -1,0 +1,22 @@
+/**
+ * The filters on /search. Yours to edit.
+ *
+ * A filter is a word YOUR VISITORS would use, over one or more content types.
+ * Not a list of every type: a new type made in the admin should not turn into a
+ * button nobody understands. Pages of a type not named here are found under All.
+ * Empty the list for a search without filters.
+ *
+ * `key` is what the address says (?in=articles), so changing it breaks links.
+ */
+export interface SearchFilter {
+  key: string;
+  label: string;
+  types: string[];
+}
+
+export const SEARCH_FILTERS: SearchFilter[] = [
+  { key: "articles", label: "Articles", types: ["ArticlePage"] },
+  { key: "people", label: "People", types: ["PersonPage"] },
+  { key: "faq", label: "FAQ", types: ["FaqPage"] },
+  { key: "pages", label: "Other pages", types: ["SectionPage", "ArticleListPage", "StartPage"] },
+];
