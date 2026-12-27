@@ -1,0 +1,19 @@
+---
+/** The results alone, without the page around them, for the live search on /search. */
+import SearchResults from "../../components/SearchResults.astro";
+import { isPreview } from "../../lib/cms";
+import { searchQuery, searchSite } from "../../lib/search";
+
+export const prerender = false;
+export const partial = true;
+
+const env = (Astro.locals as { runtime?: { env?: Record<string, string | undefined> } }).runtime?.env;
+const query = searchQuery(Astro.url);
+const { hits, failed } = await searchSite(env, query, await isPreview(Astro.url, env));
+
+if (failed) Astro.response.status = 503;
+Astro.response.headers.set("X-Search-Results", "1");
+Astro.response.headers.set("X-Robots-Tag", "noindex");
+---
+
+<SearchResults query={query} hits={hits} failed={failed} />

@@ -3,12 +3,16 @@
  * /search?q=… — a plain GET form, so it works without JavaScript and a result
  * page can be linked to and bookmarked. The CMS does the searching (src/lib/search.ts).
  *
+ * With JavaScript the results also follow the typing: from LIVE_MIN characters the
+ * script below fetches /search/results, which renders the same component.
+ *
  * This file wins over a CMS page at /search. Delete it, and the link in
  * SiteHeader.astro, if the site does not need a search.
  */
 import Layout from "../layouts/Base.astro";
-import { config, isPreview, withPreview } from "../lib/cms";
-import { SEARCH_LIMIT, searchQuery, searchSite } from "../lib/search";
+import SearchResults from "../components/SearchResults.astro";
+import { config, isPreview } from "../lib/cms";
+import { searchQuery, searchSite } from "../lib/search";
 
 export const prerender = false;
 
@@ -21,9 +25,6 @@ const query = searchQuery(Astro.url);
 const { hits, failed } = await searchSite(env, query, preview);
 if (failed) Astro.response.status = 503;
 
-const count =
-  hits.length >= SEARCH_LIMIT ? `The first ${hits.length} results` : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
-
 // A GET form replaces the query string, so a preview credential has to ride along as fields.
 const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.searchParams.has(k) ? [[k, Astro.url.searchParams.get(k)!]] : [])) : [];
 ---
@@ -32,30 +33,16 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
   <div class="pb-container search">
     <h1><span class="pb-highlight">Search</span></h1>
 
-    <form class="search__form" role="search" method="GET" action="/search">
+    <form class="search__form" role="search" method="GET" action="/search" data-search-form>
       {credential.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
       <label class="pb-visually-hidden" for="search-q">Search this site</label>
       <input class="search__input" id="search-q" type="search" name="q" value={query} maxlength="200" autocomplete="off" enterkeyhint="search" />
       <button class="pb-btn pb-btn--accent" type="submit">Search</button>
     </form>
 
-    {failed ? (
-      <p role="alert">Search is not available right now. Please try again in a moment.</p>
-    ) : query && hits.length === 0 ? (
-      <p>Nothing matches “{query}”. Try fewer or more general words.</p>
-    ) : query ? (
-      <>
-        <p class="search__count">{count} for “{query}”</p>
-        <ul class="search__hits">
-          {hits.map((hit) => (
-            <li>
-              <h2 class="search__title"><a href={withPreview(hit.href, Astro.url)}>{hit.title}</a></h2>
-              {hit.text && <p class="search__text">{hit.text}</p>}
-            </li>
-          ))}
-        </ul>
-      </>
-    ) : null}
+    <div data-search-results><SearchResults query={query} hits={hits} failed={failed} /></div>
+    {/* Announces the outcome; in the page from the start, or a screen reader misses the first change. */}
+    <p class="pb-visually-hidden" role="status" data-search-status></p>
   </div>
 </Layout>
 
@@ -83,21 +70,75 @@ const credential = preview ? ["pbt", "pbs", "pb"].flatMap((k) => (Astro.url.sear
     border-radius: var(--pb-radius-control);
   }
   .search__form .pb-btn { padding-inline: clamp(1rem, 0.5rem + 2vw, 2.25rem); }
-  .search__count { color: var(--pb-muted); }
-  .search__hits {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    max-width: 44rem;
-  }
-  .search__hits li {
-    padding-block: 1.5rem;
-    border-top: var(--pb-border-width) solid var(--pb-line);
-    overflow-wrap: anywhere;
-  }
-  .search__title { font-size: var(--pb-text-h3); }
-  .search__text {
-    margin-top: 0.5rem;
-    color: var(--pb-muted);
+  /* Only when an answer is slow: a flicker on every keystroke is worse than none. */
+  [data-search-results] { transition: opacity 120ms ease; }
+  [data-search-results][aria-busy="true"] {
+    opacity: 0.5;
+    transition-delay: 250ms;
   }
 </style>
+
+<script>
+  import { liveQuery } from "../lib/live-search";
+
+  const PAUSE_MS = 200;
+  const form = document.querySelector<HTMLFormElement>("[data-search-form]");
+  const input = form?.querySelector<HTMLInputElement>("input[name=q]");
+  const results = document.querySelector<HTMLElement>("[data-search-results]");
+  const status = document.querySelector<HTMLElement>("[data-search-status]");
+
+  if (form && input && results && status) {
+    let shown = liveQuery(input.value);
+    let timer: number | undefined;
+    let running: AbortController | undefined;
+
+    const show = (html: string, query: string) => {
+      results.innerHTML = html;
+      results.removeAttribute("aria-busy");
+      status.textContent = results.querySelector("[data-search-summary]")?.textContent ?? "";
+      // The address follows the search, so Back from a result, a reload and a
+      // copied link all return to it. Replaced, not pushed: no history entry per letter.
+      const url = new URL(location.href);
+      if (query) url.searchParams.set("q", query);
+      else url.searchParams.delete("q");
+      history.replaceState(history.state, "", url);
+    };
+
+    const search = async (query: string) => {
+      const request = new AbortController();
+      running = request;
+      results.setAttribute("aria-busy", "true");
+      const params = new URLSearchParams(location.search);
+      params.set("q", query);
+      try {
+        const res = await fetch(`/search/results?${params}`, { signal: request.signal });
+        // Our own "not available" message arrives as a 503 with this header;
+        // anything else that failed is some proxy's error page.
+        if (!res.headers.has("x-search-results")) throw new Error(`HTTP ${res.status}`);
+        const html = await res.text();
+        if (!request.signal.aborted) show(html, query);
+      } catch {
+        if (request.signal.aborted) return;
+        // Offline or blocked: the old hits do not answer this query, so say so. The next letter tries again.
+        show("<p data-search-summary>Search is not available right now. Please try again in a moment.</p>", query);
+        shown = "";
+      }
+    };
+
+    const update = () => {
+      const query = liveQuery(input.value);
+      if (query === shown) return;
+      shown = query;
+      clearTimeout(timer);
+      running?.abort();
+      if (!query) show("", "");
+      else timer = window.setTimeout(() => void search(query), PAUSE_MS);
+    };
+
+    // Not while composing (Japanese, Chinese, dead keys): half a character is not a word yet.
+    input.addEventListener("input", (event) => {
+      if (!(event as InputEvent).isComposing) update();
+    });
+    input.addEventListener("compositionend", update);
+  }
+</script>

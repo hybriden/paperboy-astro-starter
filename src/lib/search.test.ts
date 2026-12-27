@@ -1,6 +1,8 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Search from "../pages/search.astro";
+import Results from "../pages/search/results.astro";
+import { liveQuery } from "./live-search";
 import { searchQuery, searchSite } from "./search";
 
 const page = (documentId: string, data: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
@@ -32,8 +34,8 @@ function stubCms(items: unknown[], status = 200) {
   return asked;
 }
 
-const render = async (path: string) =>
-  (await AstroContainer.create()).renderToResponse(Search as never, { request: new Request(`http://site.test${path}`), partial: false });
+const render = async (path: string, component: unknown = Search) =>
+  (await AstroContainer.create()).renderToResponse(component as never, { request: new Request(`http://site.test${path}`), partial: false });
 
 beforeEach(() => {
   vi.stubEnv("PAPERBOY_PUBLIC_KEY", "pk_live_test");
@@ -97,5 +99,30 @@ describe("/search", () => {
     const html = await res.text();
     expect(html).toContain("not available right now");
     expect(html).not.toContain("Nothing matches");
+  });
+});
+
+describe("live search", () => {
+  it("starts at three characters, not counting stray spaces", () => {
+    expect(["", "de", " de ", "d  e"].map(liveQuery)).toEqual(["", "", "", "d e"]);
+    expect(liveQuery(" design  systems ")).toBe("design systems");
+  });
+
+  it("gets the same results as the page, without the page around them", async () => {
+    stubCms([page("a", { heading: "Design systems" })]);
+    const res = await render("/search/results?q=des", Results);
+    const html = await res.text();
+    expect(res.headers.get("x-search-results")).toBe("1");
+    expect(html).toContain('href="/a"');
+    expect(html).toContain("1 result for");
+    expect(html).not.toMatch(/<(header|form|main)\b/);
+  });
+
+  it("passes on that the CMS is down, marked as our own message", async () => {
+    stubCms([], 500);
+    const res = await render("/search/results?q=des", Results);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("x-search-results")).toBe("1");
+    expect(await res.text()).toContain("not available right now");
   });
 });
