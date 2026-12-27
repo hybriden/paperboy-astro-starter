@@ -17,9 +17,9 @@ import { isOwnOrigin, requestOrigin } from "../../lib/request-origin";
  * silently dropping it — so a stale frontend fails loudly instead of losing
  * answers.
  *
- * Add your own notification here (email, Slack, a CRM) after a successful store,
- * or subscribe to the `form.submitted` webhook in the admin and keep this route
- * doing one job.
+ * To be told about submissions, use the Form's own email setting or the
+ * `form.submitted` webhook, not this route: the CMS answers dropped spam exactly
+ * like a real submission, so from here the two cannot be told apart.
  */
 export const prerender = false;
 
@@ -113,15 +113,8 @@ export async function POST(context: APIContext): Promise<Response> {
   }
 
   if (res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { submissionId?: string };
-    // The CMS answers 202 with this sentinel when its invisible spam checks
-    // discard a submission (hidden field filled, or completed faster than a
-    // human could type). It looks like success so a bot learns nothing — so if
-    // you add a notification below, skip it on this branch or the spam lands in
-    // the inbox those checks exist to protect.
-    const discarded = body.submissionId === "sub_discarded";
     if (!wantsJson(context.request)) return redirect(backTo(form, true, context.request.headers.get("referer"), origin));
-    return json({ ok: true, discarded }, 200);
+    return json({ ok: true }, 200);
   }
 
   if (!wantsJson(context.request)) return redirect(backTo(form, false, context.request.headers.get("referer"), origin));

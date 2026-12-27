@@ -1,7 +1,7 @@
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { describe, expect, it } from "vitest";
 import Blocks from "./Blocks.astro";
-import { ALL_BLOCKS, ACCORDION, FORM_BLOCK, HERO, LINK_ITEMS, PAGE_TEASER, UNKNOWN_BLOCK } from "../lib/fixtures";
+import { ALL_BLOCKS, ACCORDION, FAQ_LIST, FORM_BLOCK, HERO, LINK_ITEMS, PAGE_TEASER, UNKNOWN_BLOCK } from "../lib/fixtures";
 
 /**
  * Every built-in block type must render its content.
@@ -22,6 +22,7 @@ const EXPECTED: Record<string, string | RegExp> = {
   TeaserListBlock: "Pay-per-click advertising",
   AccordionBlock: "Research and strategy",
   FaqTopicBlock: "Do I need to know how to code",
+  FaqBlock: "Is the FAQ list a block",
   TextBlock: "Delete the ones you do not want",
   ImageBlock: "rendered as a real figcaption",
   QuoteBlock: "three-week deploy cycle",
@@ -66,6 +67,15 @@ describe("block rendering details", () => {
     expect(html).toContain("02");
     expect(html).toContain("03");
     expect(html).toContain("<details");
+  });
+
+  it("gives an FAQ list the FAQ design, not the schema fallback", async () => {
+    const html = await render([FAQ_LIST]);
+    expect(html).toMatch(/<h2[^>]*>[\s\S]*Frequently asked questions/);
+    expect(html).toContain("What visitors ask most.");
+    expect(html.match(/<details/g)).toHaveLength(2);
+    expect(html.match(/<details[^>]* open/g)).toHaveLength(1);
+    expect(await render([FAQ_LIST], true)).not.toContain("has no designed view");
   });
 
   it("renders an unpublished internal link as text, never as href=''", async () => {
