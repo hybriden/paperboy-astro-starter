@@ -25,6 +25,7 @@ import SectionPage from "../templates/SectionPage.astro";
 import StartPage from "../templates/StartPage.astro";
 import type { Delivered } from "@paperboycms/client";
 import { experimentView, visitorKey } from "../lib/ab";
+import { redirectFor } from "../lib/redirects";
 import { splitLocalePath } from "../lib/routing";
 import { str } from "../lib/values";
 
@@ -41,6 +42,10 @@ const TEMPLATES: Record<string, any> = {
 };
 
 const env = (Astro.locals as { runtime?: { env?: Record<string, string | undefined> } }).runtime?.env;
+
+/** Serverless runtimes (Cloudflare) end the request with the response; this keeps a report to the CMS alive. */
+const keepAlive = (sent: Promise<unknown>) =>
+  (Astro.locals as { runtime?: { ctx?: { waitUntil?: (p: Promise<unknown>) => void } } }).runtime?.ctx?.waitUntil?.(sent);
 
 /**
  * Nothing configured yet? Say so, in words, with a 503 — rather than throwing a
@@ -87,7 +92,9 @@ if (page && split.locale && (page.locale ?? "").toLowerCase() !== split.locale.t
 let path = page ? split.rest : split.full;
 if (!page) page = await resolve(split.full, cfg.locale || undefined);
 
-if (!page) return Astro.rewrite("/404");
+// No page here: a redirect rule may still know the path (see src/lib/redirects.ts).
+// Not in preview, where an editor's misses must not land in the 404 list.
+if (!page) return (preview ? null : await redirectFor(env, Astro.url, keepAlive)) ?? Astro.rewrite("/404");
 
 /**
  * A/B experiments: pick this visitor's version on the server, before rendering
@@ -106,11 +113,7 @@ if (page.experiments?.length) {
   Astro.response.headers.set("Cache-Control", "private");
   // Read by PaperboyForm, so a submission carries its "form"-goal conversion.
   (Astro.locals as { pbExposures?: typeof ab.exposures }).pbExposures = ab.exposures;
-  if (ab.exposures.length) {
-    const report = cms(env).reportTraffic({ exposures: ab.exposures }).catch(() => undefined);
-    // Serverless runtimes (Cloudflare) end the request with the response; keep the report alive.
-    (Astro.locals as { runtime?: { ctx?: { waitUntil?: (p: Promise<unknown>) => void } } }).runtime?.ctx?.waitUntil?.(report);
-  }
+  if (ab.exposures.length) keepAlive(cms(env).reportTraffic({ exposures: ab.exposures }).catch(() => undefined));
 }
 
 const data = page.data ?? {};

@@ -24,6 +24,7 @@ import PreviewBridge from "../components/PreviewBridge.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import { cms, type Env } from "../lib/cms";
+import { jsonLdScript } from "../lib/json-ld";
 import "../styles/app.css";
 import { publicOrigin } from "../lib/public-origin";
 
@@ -50,14 +51,13 @@ const abs = (path: string) => new URL(path, origin).href;
 const canonical = canonicalPath ? abs(canonicalPath) : seo?.canonicalPath ? abs(seo.canonicalPath) : null;
 
 const og = seo?.og;
-const jsonLd = seo?.jsonLd ? JSON.stringify(seo.jsonLd) : null;
 
 // A BreadcrumbList a search engine will actually read: positions from 1, and
 // only the steps that are addressable (an unpublished ancestor has urlPath null).
 const crumbs = (seo?.breadcrumb ?? []).filter((c) => c.urlPath);
 const breadcrumbLd =
   crumbs.length > 1
-    ? JSON.stringify({
+    ? {
         "@context": "https://schema.org",
         "@type": "BreadcrumbList",
         itemListElement: crumbs.map((c, i) => ({
@@ -66,7 +66,7 @@ const breadcrumbLd =
           name: c.name,
           item: abs(c.urlPath as string),
         })),
-      })
+      }
     : null;
 
 /**
@@ -99,6 +99,13 @@ try {
  */
 const settingsName = typeof settings?.data?.siteName === "string" ? settings.data.siteName : "";
 const siteName = og?.siteName ?? settingsName ?? "";
+
+/**
+ * Structured data, all of it set up in the CMS: who the site is (a SiteSettings
+ * whose type declares a schema.org type, e.g. Organization), the page itself,
+ * and one node per block whose type declares one (an FAQ block's FAQPage).
+ */
+const structuredData = [settings?.jsonLd, seo?.jsonLd, ...(seo?.jsonLdParts ?? []), breadcrumbLd].filter(Boolean);
 ---
 
 <!doctype html>
@@ -131,8 +138,7 @@ const siteName = og?.siteName ?? settingsName ?? "";
 
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 
-    {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
-    {breadcrumbLd && <script type="application/ld+json" set:html={breadcrumbLd} />}
+    {structuredData.map((node) => <script type="application/ld+json" set:html={jsonLdScript(node)} />)}
 
     {/* Space Grotesk is the design's typeface. Preconnect so the font request
         starts before the CSS that asks for it; the stack in tokens.css keeps

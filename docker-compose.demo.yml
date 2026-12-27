@@ -125,6 +125,8 @@ services:
       # container means the container itself.
       PAPERBOY_API_URL: http://api:8091
       PREVIEW_SECRET: demo-stack-preview-secret-not-for-production
+      # The admin that frames this site's preview.
+      ADMIN_ORIGINS: http://localhost:8090
       HOST: 0.0.0.0
       PORT: "4321"
     depends_on:

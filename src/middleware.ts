@@ -1,5 +1,6 @@
 import type { APIContext, MiddlewareHandler, MiddlewareNext } from "astro";
 import { VISITOR_COOKIE, VISITOR_COOKIE_MAX_AGE, visitorCookieAction } from "./lib/ab";
+import { adminOrigins } from "./lib/admin-origins";
 import { requestOrigin } from "./lib/request-origin";
 
 /**
@@ -30,13 +31,27 @@ function isForbiddenCrossOriginRequest(context: APIContext): boolean {
   return !isSameOrigin;
 }
 
-export const onRequest: MiddlewareHandler = (context: APIContext, next: MiddlewareNext) => {
+export const onRequest: MiddlewareHandler = async (context: APIContext, next: MiddlewareNext) => {
   if (isForbiddenCrossOriginRequest(context)) {
     return new Response(`Cross-site ${context.request.method} form submissions are forbidden`, { status: 403 });
   }
-  if (!context.isPrerendered) syncVisitorCookie(context);
-  return next();
+  if (context.isPrerendered) return next();
+  syncVisitorCookie(context);
+  const response = await next();
+  restrictFraming(context, response);
+  return response;
 };
+
+/**
+ * With ADMIN_ORIGINS set, only this site and those admins may put it in a frame.
+ * Not X-Frame-Options: that cannot name another origin, so it would block the
+ * CMS's preview pane too.
+ */
+function restrictFraming(context: APIContext, response: Response): void {
+  const env = (context.locals as { runtime?: { env?: Record<string, string | undefined> } }).runtime?.env;
+  const origins = adminOrigins(env);
+  if (origins.length) response.headers.set("Content-Security-Policy", `frame-ancestors 'self' ${origins.join(" ")}`);
+}
 
 /**
  * A/B consent mode: mint `pb_vid` (set before the page renders, so this very

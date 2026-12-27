@@ -11,13 +11,20 @@
  * isn't rendered, so activation is gated on the server-rendered #pb-edit-root
  * marker (present only in preview). On the public site the bridge never
  * initialises: no listeners, no injected styles.
+ *
+ * ADMIN_ORIGINS travels on that marker: the bridge writes HTML it is sent, so it
+ * should only listen to the admins you name.
  */
+import { adminOrigins } from "../lib/admin-origins";
+
+const env = (Astro.locals as { runtime?: { env?: Record<string, string | undefined> } }).runtime?.env;
 ---
-<div id="pb-edit-root" hidden></div>
+<div id="pb-edit-root" data-admin-origins={adminOrigins(env).join(",")} hidden></div>
 
 <script>
   import { initPreviewBridge } from "@paperboycms/preview";
-  if (document.getElementById("pb-edit-root")) initPreviewBridge();
+  const root = document.getElementById("pb-edit-root");
+  if (root) initPreviewBridge({ parentOrigin: root.dataset.adminOrigins?.split(",").filter(Boolean) });
 </script>
 
 <style is:global>

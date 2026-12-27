@@ -143,7 +143,16 @@ so without that header every submission from your own pages looks cross-site and
 is refused with a 403. `PUBLIC_SITE_URL` does not stand in for it — where a
 request came *from* is never something the deployer gets to configure.
 
-One optional fifth value: **`PAPERBOY_LOCALE`**. Content in Paperboy is localized
+**Two more to set in production.** **`ADMIN_ORIGINS`** is the origin of the CMS
+admin that previews this site (comma separated for several). Only those may then
+frame the site and drive its on-page editing; unset, any site can, and the preview
+warns on the console. **`PAPERBOY_CLIENT_IP_HEADER`** names the header your edge
+sets to the visitor's address and always overwrites (`cf-connecting-ip`,
+`x-real-ip`; never `x-forwarded-for`, which visitors can send themselves). The CMS
+limits form submissions per address, and without it all your visitors share one
+limit. It is honoured only if the CMS's `TRUST_PROXY` covers this server.
+
+Also optional: **`PAPERBOY_LOCALE`**. Content in Paperboy is localized
 and a page's URL belongs to a locale — the front page that is `/home` in English
 is `/hjem` in Norwegian — so one route serves one language. Set this to pick which
 (`nb`, `de`, …); unset means the API's default. For a genuinely multilingual site,
@@ -284,8 +293,10 @@ that. Tampered and expired tokens are rejected, and preview responses are always
 validation, error copy) — never markup — so `PaperboyForm.astro` styles it however
 you like while the CMS stays the authority. `src/pages/api/submit.ts` forwards to
 Paperboy, which validates against the current published definition and stores the
-submission. Add your notification after a successful store, and skip it when the
-response says the submission was discarded.
+submission. Paperboy can also email it: set the mail provider under Settings →
+Email, then **Send email from Paperboy** and the recipients on the Form. For
+anything else, add your notification after a successful store, and skip it when
+the response says the submission was discarded.
 
 It works without JavaScript. With JS, the form submits in the background and puts
 each CMS-supplied message beside its own field; without, it is a plain POST that
@@ -302,7 +313,15 @@ honeypot is `readonly`, which is what keeps it out of that schema.
 **SEO comes computed.** Every page carries a `seo` block: meta, canonical, robots,
 OpenGraph, Twitter and per-`@type` JSON-LD plus a breadcrumb trail, built from the
 roles your content types declare and computed *after* field visibility, so a
-private field cannot leak into a meta tag.
+private field cannot leak into a meta tag. Blocks and the SiteSettings global whose
+types declare a schema.org type add their own JSON-LD nodes beside the page's.
+
+**Redirects are edited in the CMS** (Settings → Redirects), and Paperboy adds a 301
+itself when a published page is renamed or moved. This app applies the rules only
+where no page answers, so a rule can never hide a live page, and reports hits and
+404 paths (path only, nothing about the visitor) back to the admin. The rules are
+kept for a minute, so a new one can take that long to work. See
+`src/lib/redirects.ts`.
 
 **`robots.txt` and `security.txt` are generated** by the CMS from your content and
 proxied from this origin — never stale after a publish, editable without a deploy.
@@ -354,6 +373,7 @@ src/
     cms.ts             the only place this app talks to Paperboy
     ab.ts              A/B experiments: visitor key, version pick
     values.ts          delivered field shapes -> typed values
+    redirects.ts       the CMS's redirect rules, where no page answers
     editing.ts         data-pb-* markers, preview only
     teaser.ts          a block or page -> teaser card props
     fixtures.ts        sample content for the kitchen sink and the tests

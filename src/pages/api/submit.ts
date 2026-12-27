@@ -1,6 +1,6 @@
 import type { APIContext } from "astro";
 import { parseExposures } from "../../lib/ab";
-import { config } from "../../lib/cms";
+import { config, readEnv, type Env } from "../../lib/cms";
 import { backTo, elapsedMs } from "../../lib/form-post";
 import { requestOrigin } from "../../lib/request-origin";
 
@@ -42,6 +42,20 @@ const json = (body: unknown, status: number) =>
 /** 303, so the browser follows it with a GET and a refresh cannot re-submit. */
 const redirect = (location: string) => new Response(null, { status: 303, headers: { location } });
 
+/**
+ * The visitor's address, from the one header the deployer says their edge sets
+ * and OVERWRITES. The CMS limits submissions per address; without this every
+ * visitor is this server, and one bot uses up the whole site's limit.
+ *
+ * Never the visitor's own X-Forwarded-For: a bot could send a fresh one each time.
+ * The CMS honours it only from a server its TRUST_PROXY covers.
+ */
+function visitorAddress(request: Request, env: Env): Record<string, string> {
+  const name = readEnv(env, "PAPERBOY_CLIENT_IP_HEADER")?.trim();
+  const ip = name ? request.headers.get(name)?.split(",")[0]?.trim() : undefined;
+  return ip && /^[0-9a-f.:]{2,45}$/i.test(ip) ? { "x-forwarded-for": ip } : {};
+}
+
 export async function POST(context: APIContext): Promise<Response> {
   const env = (context.locals as { runtime?: { env?: Record<string, string | undefined> } }).runtime?.env;
   const { apiUrl, publicKey } = config(env);
@@ -76,6 +90,7 @@ export async function POST(context: APIContext): Promise<Response> {
       "content-type": "application/json",
       // Makes a retried POST idempotent instead of storing the message twice.
       "idempotency-key": crypto.randomUUID(),
+      ...visitorAddress(context.request, env),
     },
     body: JSON.stringify({
       values,
