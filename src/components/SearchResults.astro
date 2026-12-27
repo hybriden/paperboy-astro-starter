@@ -1,0 +1,53 @@
+---
+/** The outcome of a search. Rendered into /search, and alone by /search/results as the visitor types. */
+import { withPreview } from "../lib/cms";
+import { SEARCH_LIMIT, type SearchHit } from "../lib/search";
+
+interface Props {
+  query: string;
+  hits: SearchHit[];
+  failed: boolean;
+}
+const { query, hits, failed } = Astro.props;
+
+const count =
+  hits.length >= SEARCH_LIMIT ? `The first ${hits.length} results` : `${hits.length} ${hits.length === 1 ? "result" : "results"}`;
+---
+
+{failed ? (
+  <p data-search-summary>Search is not available right now. Please try again in a moment.</p>
+) : query && hits.length === 0 ? (
+  <p data-search-summary>Nothing matches “{query}”. Try fewer or more general words.</p>
+) : query ? (
+  <>
+    <p class="search__count" data-search-summary>{count} for “{query}”</p>
+    <ul class="search__hits">
+      {hits.map((hit) => (
+        <li>
+          <h2 class="search__title"><a href={withPreview(hit.href, Astro.url)}>{hit.title}</a></h2>
+          {hit.text && <p class="search__text">{hit.text}</p>}
+        </li>
+      ))}
+    </ul>
+  </>
+) : null}
+
+<style>
+  .search__count { color: var(--pb-muted); }
+  .search__hits {
+    margin: var(--pb-gap-lg) 0 0;
+    padding: 0;
+    list-style: none;
+    max-width: 44rem;
+  }
+  .search__hits li {
+    padding-block: 1.5rem;
+    border-top: var(--pb-border-width) solid var(--pb-line);
+    overflow-wrap: anywhere;
+  }
+  .search__title { font-size: var(--pb-text-h3); }
+  .search__text {
+    margin-top: 0.5rem;
+    color: var(--pb-muted);
+  }
+</style>

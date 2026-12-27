@@ -323,11 +323,12 @@ where no page answers, so a rule can never hide a live page, and reports hits an
 kept for a minute, so a new one can take that long to work. See
 `src/lib/redirects.ts`.
 
-**Search is built in.** `/search` is a plain GET form, linked from the header, and the
-CMS does the searching: words are matched in the page's language, and the last word
-matches while it is still being typed. Pages marked `noindex` are left out. The
+**Search is built in.** `/search`, linked from the header, shows results as you type,
+from three characters. Underneath it is a plain GET form, so the button does the same
+without JavaScript. The CMS does the searching: words are matched in the page's
+language, and the last word matches while it is still being typed. Pages marked `noindex` are left out. The
 route wins over a CMS page at `/search`; without a use for it, delete
-`src/pages/search.astro` and its link in `SiteHeader.astro`.
+`src/pages/search.astro`, `src/pages/search/` and the link in `SiteHeader.astro`.
 
 **`robots.txt` and `security.txt` are generated** by the CMS from your content and
 proxied from this origin — never stale after a publish, editable without a deploy.
